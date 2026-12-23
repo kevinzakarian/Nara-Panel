@@ -46,3 +46,7 @@ The release archives come from the native builds. The executable and Cronet SHA-
 The systemd job verified a live SQLite WAL backup, a panel upgrade, a forced core startup failure, restoration of the previous binary and a successful retry with unchanged settings. The SSH migration job rejected a changed host key, then verified installation on a fresh destination, quotas, URLs, subscription readiness and preservation of the source.
 
 Each native archive also passed 182 runtime and integration tests in a separate Python 3.12 Debian Bookworm container without Go or Git. Both containers loaded the matching Cronet library before running the tests.
+
+## Installer follow-up
+
+An additional test from a private home directory exposed a late Python import during an existing installation. The installer now reads saved inbound ports using a read-only SQLite connection under the database owner's identity. Reinstalling from that directory in the Ubuntu VM succeeded with the original entry settings, running core and unchanged usage counter. The final suite includes one more regression test (374 Python and 189 Node tests). The [panel release notes](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.1) link the final workflows.

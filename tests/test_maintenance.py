@@ -34,6 +34,16 @@ class MaintenanceTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_installer_reads_saved_ports_without_initializing_store_as_database_owner(self):
+        self.store.set('state', {'inbounds': [
+            {'port': 8100}, {'mode': 'native', 'config': {'listen_port': 8101}},
+            {'port': 8102, 'enabled': False},
+        ]})
+        with mock.patch.object(m, 'needs_database_owner', side_effect=[True, False]), \
+                mock.patch.object(m, 'database_as_owner', side_effect=lambda paths, read: read()), \
+                mock.patch.object(Store, '__init__', side_effect=AssertionError('Store initialization')):
+            self.assertEqual(m.configured_inbound_ports(self.paths), {8100, 8101})
+
     def test_private_backup_includes_committed_wal_and_tls_but_not_logs(self):
         # Keep a WAL connection open while backing up a live database.
         with self.store.connect() as connection:

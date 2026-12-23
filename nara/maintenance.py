@@ -378,8 +378,12 @@ def configured_inbound_ports(paths):
         return set()
     if needs_database_owner(paths):
         return set(database_as_owner(paths, lambda: sorted(configured_inbound_ports(paths))))
-    from .store import Store
-    state = Store(paths.data).get('state')
+    # The database owner may have no access to the installer's source directory.
+    # Avoid importing modules or running schema migrations after dropping privileges.
+    with contextlib.closing(sqlite3.connect((paths.data / 'panel.sqlite3').as_uri() + '?mode=ro',
+                                            uri=True, timeout=15)) as db:
+        row = db.execute("SELECT value FROM kv WHERE key='state'").fetchone()
+        state = json.loads(row[0]) if row else {}
     return {int(port) for item in state.get('inbounds', [])
             if item.get('enabled', True)
             for port in [item.get('config', {}).get('listen_port') if item.get('mode') == 'native' else item.get('port')]
