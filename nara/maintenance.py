@@ -386,6 +386,41 @@ def configured_inbound_ports(paths):
             if port}
 
 
+def expected_core_running(paths):
+    """Read persisted startup intent as the database owner while the panel is stopped."""
+    def read():
+        with contextlib.closing(sqlite3.connect((paths.data / 'panel.sqlite3').as_uri() + '?mode=ro',
+                                                uri=True)) as db:
+            values = dict(db.execute("SELECT key,value FROM kv WHERE key IN ('active','autostart')"))
+        return bool(json.loads(values.get('autostart', 'false')) and json.loads(values.get('active', 'null')))
+
+    return database_as_owner(paths, read) if needs_database_owner(paths) else read()
+
+
+def verify_installation(paths, expected_running, timeout=60):
+    """Keep rollback armed until both listeners and the requested core state are stable."""
+    from . import __version__
+    deadline = time.monotonic() + timeout
+    stable = None
+    while time.monotonic() < deadline:
+        try:
+            health = panel_health(paths, timeout=2)
+        except (OSError, ValueError):
+            health = {}
+        if health.get('version') == __version__ and health.get('core_running') is expected_running:
+            now = time.monotonic()
+            if stable is None:
+                stable = now
+            elif now - stable >= 2:
+                subscription_health(paths)
+                return
+        else:
+            stable = None
+        time.sleep(.5)
+    desired = 'running' if expected_running else 'stopped'
+    raise ValueError(f'Panel {__version__} did not stabilize with the core {desired}. Check the private core log.')
+
+
 def subscription_health(paths):
     config = settings(paths)
     probe = dict(config, NARA_PORT=config.get('NARA_SUB_PORT', '10001'), NARA_WEB_PATH=config.get('NARA_SUB_PATH', '/subscriptions'))

@@ -80,11 +80,22 @@ def host_counters(interface=''):
     return None
 
 
-def record(db, kind, ident, upload, download, now):
+def history_step(now, zone):
+    # A UTC hour can straddle midnight in half-hour and quarter-hour zones.
+    offset = dt.datetime.fromtimestamp(now, timezones.zone(zone)).utcoffset()
+    return 900 if offset.total_seconds() % 3600 else 3600
+
+
+def prune(db, now):
+    db.execute('DELETE FROM traffic_history WHERE (step=300 AND at<?) OR (step IN (900,3600) AND at<?)',
+               (now - 2*86400, now - 100*86400))
+
+
+def record(db, kind, ident, upload, download, now, long_step):
     if not upload and not download:
         return
     db.execute("INSERT OR IGNORE INTO kv VALUES('traffic_history_since',?)", (json.dumps(now),))
-    for step in (300, 3600):
+    for step in (300, long_step):
         db.execute('INSERT INTO traffic_history VALUES(?,?,?,?,?,?) ON CONFLICT(kind,id,step,at) DO UPDATE SET upload=upload+excluded.upload,download=download+excluded.download',
                    (kind, ident, step, int(now)//step*step, upload, download))
 
@@ -95,7 +106,8 @@ def sample_host(store, now=None, counters=None):
     counters = host_counters(conf['interface']) if counters is None else counters
     if counters is None:
         return
-    beginning, ending = period(now, conf['reset_day'], timezones.name(store.get('state')))
+    zone = timezones.name(store.get('state'))
+    beginning, ending = period(now, conf['reset_day'], zone)
     with store.connect() as db:
         row = db.execute("SELECT value FROM kv WHERE key='host_traffic'").fetchone()
         saved = json.loads(row[0]) if row else {}
@@ -117,9 +129,9 @@ def sample_host(store, now=None, counters=None):
         saved = {'counters': counters, 'at': now, 'total': total, 'cycle': cycle,
                  'since': saved.get('since', now), 'rates': rates, 'pruned_at': now if now-prune_at>=3600 else prune_at}
         db.execute("INSERT OR REPLACE INTO kv VALUES('host_traffic',?)", (json.dumps(saved),))
-        record(db, 'server', 'host', deltas['upload'], deltas['download'], now)
+        record(db, 'server', 'host', deltas['upload'], deltas['download'], now, history_step(now, zone))
         if now-prune_at>=3600:
-            db.execute('DELETE FROM traffic_history WHERE (step=300 AND at<?) OR (step=3600 AND at<?)', (now-2*86400, now-100*86400))
+            prune(db, now)
 
 
 def summary(store, now=None):
@@ -168,9 +180,8 @@ def history(store, kind, ident, window, now=None):
     local = dt.datetime.fromtimestamp(now, timezones.zone(timezones.name(store.get('state'))))
     if window in ('6h', '24h'):
         start = now - (6 if window == '6h' else 24)*3600
-        source, step = 300, (300 if window == '6h' else 900)
+        step = 300 if window == '6h' else 900
     else:
-        source = 3600
         if window == 'week':
             start = (local-dt.timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0).timestamp(); step = 3600
         elif window == 'month':
@@ -180,10 +191,24 @@ def history(store, kind, ident, window, now=None):
     start = int(start)//step*step if window in ('6h','24h','3months') else int(start)
     recorded=store.get('traffic_history_since')
     requested_start=start
-    if recorded is not None:start=max(start,int(recorded)//step*step)
+    if recorded is not None and recorded > start:
+        start += int((recorded - start) // step) * step
     with store.connect() as db:
-        rows = db.execute('SELECT ((at - ?) / ?) * ? + ?,SUM(upload),SUM(download) FROM traffic_history WHERE kind=? AND id=? AND step=? AND at>=? AND at<=? GROUP BY 1 ORDER BY 1',
-                          (start, step, step, start, kind, ident, source, start, now)).fetchall()
+        # Use five-minute data for a partial first hour while it is available.
+        # Older releases only stored UTC hours for long-term charts.
+        if window in ('6h', '24h'):
+            split = int(now) + 1
+        elif start >= now - 2*86400:
+            split = (start + 3599) // 3600 * 3600
+        else:
+            split = start
+        rows = db.execute("""
+            SELECT ((at - ?) / ?) * ? + ?, SUM(upload), SUM(download)
+            FROM traffic_history
+            WHERE kind=? AND id=? AND at>=? AND at<=?
+              AND ((step=300 AND at<?) OR (step IN (900,3600) AND at>=?))
+            GROUP BY 1 ORDER BY 1
+        """, (start, step, step, start, kind, ident, start, now, split, split)).fetchall()
     mapped = {row[0]: row[1:] for row in rows}
     return {'kind': kind, 'id': ident, 'range': window, 'step': step, 'start': start, 'end': now,
             'points': [{'at': at, 'upload': mapped.get(at, (0, 0))[0], 'download': mapped.get(at, (0, 0))[1]} for at in range(start, int(now)+1, step)],

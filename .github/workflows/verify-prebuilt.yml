@@ -1,5 +1,13 @@
 name: Verify installation without Go
 on:
+  workflow_call:
+    inputs:
+      candidate:
+        type: boolean
+        default: false
+      service_only:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       service_only:
@@ -28,7 +36,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4; REST archive fallback without Git
         with:
           persist-credentials: false
-      - name: Download and verify the public release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.candidate
+        with:
+          pattern: core-*
+          path: core-bundles
+          merge-multiple: true
+      - name: Pin verified native artifacts from this workflow
+        if: inputs.candidate
+        run: python3 scripts/stage-core.py --revision "$GITHUB_SHA"
+      - name: Verify the selected prebuilt core
         run: |
           python scripts/fetch-core.py --output /tmp/nara-core
           /tmp/nara-core/sing-box version
@@ -48,6 +65,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.candidate
+        with:
+          pattern: core-*
+          path: core-bundles
+          merge-multiple: true
+      - name: Pin verified native artifacts from this workflow
+        if: inputs.candidate
+        run: python3 scripts/stage-core.py --revision "$GITHUB_SHA"
       - name: Verify panel and maintenance service units
         run: |
           sudo apt-get update
@@ -73,6 +99,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.candidate
+        with:
+          pattern: core-*
+          path: core-bundles
+          merge-multiple: true
+      - name: Pin verified native artifacts from this workflow
+        if: inputs.candidate
+        run: python3 scripts/stage-core.py --revision "$GITHUB_SHA"
       - name: Prepare isolated SSH migration verification
         run: |
           sudo apt-get update

@@ -25,8 +25,11 @@ def main(root):
     from nara.migration import Manager,probe,destination
     from nara import __version__
     from tests.helpers import example_state,free_port
-    subprocess.run([sys.executable,str(root/'scripts/package.py')],check=True)
-    archive=(root/'dist'/('nara-panel_'+__version__+'_source.tar.gz')).read_bytes()
+    bundled = any((root/'core-bundles').glob('*.tar.gz'))
+    args = ['--with-cores'] if bundled else []
+    subprocess.run([sys.executable, str(root/'scripts/package.py'), *args], check=True)
+    variant = 'linux' if bundled else 'source'
+    archive = (root/'dist'/f'nara-panel_{__version__}_{variant}.tar.gz').read_bytes()
     host=subprocess.check_output(['hostname','-I'],text=True).split()[0]
     with tempfile.TemporaryDirectory(prefix='nara-ssh-ci-') as directory:
         directory=Path(directory)

@@ -45,6 +45,56 @@ class InsightsTests(unittest.TestCase):
         beginning,ending=traffic.period(now,31,'Asia/Tehran')
         self.assertEqual(dt.datetime.fromtimestamp(beginning,dt.timezone.utc).isoformat(),'2026-02-27T20:30:00+00:00')
         self.assertEqual(dt.datetime.fromtimestamp(ending,dt.timezone.utc).isoformat(),'2026-03-30T20:30:00+00:00')
+    def test_local_week_and_month_include_only_post_midnight_traffic(self):
+        from zoneinfo import ZoneInfo
+        for zone in ('Asia/Tehran', 'Asia/Kathmandu', 'America/St_Johns', 'UTC'):
+            with self.subTest(zone=zone), tempfile.TemporaryDirectory() as directory:
+                store = Store(directory)
+                state = store.get('state')
+                state['settings']['time_zone'] = zone
+                store.set('state', state)
+                midnight = dt.datetime(2026, 6, 1, tzinfo=ZoneInfo(zone)).timestamp()
+                for seconds, amount in [(-60, 77), (60, 100), (3700, 10)]:
+                    with mock.patch('time.time', return_value=midnight+seconds):
+                        store.add_traffic([('u', 'upload', amount)], [('in', 'upload', amount)])
+                    traffic.sample_host(store, midnight+seconds, {
+                        'upload': {77:0, 100:100, 10:110}[amount], 'download':0,
+                        'boot':'same', 'interface':'eth0'})
+                for window in ('week', 'month'):
+                    for kind, ident in [('client','u'), ('inbound','in'), ('server','host')]:
+                        result = traffic.history(store, kind, ident, window, midnight+3*86400)
+                        self.assertEqual(result['start'], midnight)
+                        self.assertEqual(sum(pt['upload'] for pt in result['points']), 110)
+                        self.assertEqual(result['points'][0]['upload'], 100 if window == 'week' else 110)
+
+    def test_previous_utc_hours_use_remaining_short_history_at_tehran_midnight(self):
+        midnight = dt.datetime(2026, 5, 31, 20, 30, tzinfo=dt.timezone.utc).timestamp()
+        for seconds, amount in [(-60, 77), (60, 100), (1900, 10)]:
+            with mock.patch('time.time', return_value=midnight+seconds):
+                self.store.add_traffic([('u','upload',amount)])
+        state = self.store.get('state')
+        state['settings']['time_zone'] = 'Asia/Tehran'
+        self.store.set('state', state)
+        for window in ('week', 'month'):
+            result = traffic.history(self.store, 'client', 'u', window, midnight+7200)
+            self.assertEqual(sum(point['upload'] for point in result['points']), 110)
+
+    def test_restore_transaction_rolls_back_counters_and_both_queues_on_database_error(self):
+        import sqlite3
+        self.store.add_traffic([('user1', 'upload', 100)])
+        with self.store.connect() as db:
+            db.execute("INSERT INTO notifications(event,payload,created) VALUES('test','{}',1)")
+            db.execute("INSERT INTO client_messages(status) VALUES('queued')")
+            db.execute("""CREATE TRIGGER reject_config BEFORE INSERT ON kv WHEN NEW.key='active'
+                          BEGIN SELECT RAISE(ABORT,'failed publish'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, 'failed publish'):
+            self.store.commit_configuration(example_state(), save=True, restore=({}, {'managed_lifetime':0}))
+        self.assertEqual(self.store.totals()['user1']['upload'], 100)
+        self.assertEqual(self.store.get('managed_lifetime'), 100)
+        with self.store.connect() as db:
+            for table in ('notifications','client_messages'):
+                self.assertEqual(db.execute(f'SELECT status FROM {table}').fetchone()[0], 'queued')
+
     def test_cycle_rollover_and_direction(self):
         conf=traffic.settings(self.store);conf.update(count='upload');self.store.set('traffic_settings',conf)
         jan=dt.datetime(2026,1,31,23,59,50,tzinfo=dt.timezone.utc).timestamp()
@@ -191,10 +241,24 @@ class PortableCoreTests(unittest.TestCase):
     def test_failed_destination_start_rolls_back_model_usage_and_running_core(self):
         backup=portable.document(self.store);backup['state']['clients'][0]['name']='Should roll back'
         self.store.add_traffic([('user1','upload',999)])
+        with self.store.connect() as db:
+            db.execute("INSERT INTO notifications(event,payload,created) VALUES('test','{}',1)")
+            db.execute("INSERT INTO client_messages(status) VALUES('queued')")
+        original_stop = self.runtime.stop
+        def stop(**kwargs):
+            if self.runtime.running:
+                self.store.add_traffic([('user1','upload',30)])
+            original_stop(**kwargs)
         original=self.runtime.launch;calls=[]
-        def launch(generation):
+        def launch(generation, **kwargs):
             calls.append(True)
             if len(calls)==1:raise ValueError('Fixture target startup failed')
-            return original(generation)
-        with mock.patch.object(self.runtime,'launch',side_effect=launch),self.assertRaises(ValueError):portable.restore(self.store,self.runtime,backup)
-        self.assertTrue(self.runtime.running);self.assertEqual(self.store.get('state')['clients'][0]['name'],'Test client');self.assertEqual(self.store.totals()['user1']['upload'],999)
+            return original(generation, **kwargs)
+        with (mock.patch.object(self.runtime, 'stop', side_effect=stop),
+              mock.patch.object(self.runtime, 'launch', side_effect=launch), self.assertRaises(ValueError)):
+            portable.restore(self.store, self.runtime, backup)
+        self.assertEqual(self.store.get('managed_lifetime'), 1029)
+        with self.store.connect() as db:
+            for table in ('notifications', 'client_messages'):
+                self.assertEqual(db.execute(f'SELECT status FROM {table}').fetchone()[0], 'queued')
+        self.assertTrue(self.runtime.running);self.assertEqual(self.store.get('state')['clients'][0]['name'],'Test client');self.assertEqual(self.store.totals()['user1']['upload'],1029)

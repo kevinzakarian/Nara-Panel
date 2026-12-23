@@ -1,7 +1,7 @@
 {
-  "version": "1.14.4",
-  "upstream_commit": "c005f35300ce76427dc285481ec5695f5b179cd2",
-  "release_tag": "core-v1.14.4-nara.1",
+  "version": "1.14.11",
+  "upstream_commit": "dd41fd809165ededc39f55d8017713cc7a223b30",
+  "release_tag": "core-v1.14.11-nara.1",
   "go_version": "1.27.1",
   "go_sha256": {
     "amd64": "63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445",

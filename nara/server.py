@@ -234,7 +234,9 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             if path is None:
                 return self.send(404, {"error": "Not found"})
             if path == "/api/health":
-                return self.send(200, {"ok": True, "version": __version__, "core_running": runtime.running})
+                # A spawned process is not ready until its statistics API responds.
+                ready = runtime.running and runtime.started is not None
+                return self.send(200, {"ok": True, "version": __version__, "core_running": ready})
             if role == 'subscription' and path.startswith('/portal-assets/'):
                 files={'style.css':'client-portal.css','portal.js':'client-portal.js','qrcodegen.js':'vendor/qrcodegen.js','subscription-qr.js':'subscription-qr.js'}
                 asset=files.get(path[len('/portal-assets/'):])

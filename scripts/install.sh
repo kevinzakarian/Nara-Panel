@@ -136,25 +136,9 @@ install -m 600 "$setup_dir/panel.env" /etc/nara-panel.env
 systemctl daemon-reload
 systemctl enable nara-panel nara-panel-access.path
 systemctl start nara-panel-access.path
-systemctl restart nara-panel
-NARA_SETUP_ENV="$setup_dir/panel.env" PYTHONDONTWRITEBYTECODE=1 .venv/bin/python - <<'PY'
-import os, time, urllib.request
-from pathlib import Path
-from nara.install_config import read_env
-settings = read_env(Path(os.environ['NARA_SETUP_ENV']))
-port, path = settings['NARA_PORT'], settings['NARA_WEB_PATH']
-probe = 'http://127.0.0.1:' + port + path + '/api/health'
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-for attempt in range(30):
-    try:
-        with opener.open(probe, timeout=2) as response:
-            if response.status == 200:
-                break
-    except OSError:
-        time.sleep(1)
-else:
-    raise SystemExit('Service did not become ready. Run: journalctl -u nara-panel -n 50')
-PY
+expected_core=$(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c 'from nara.maintenance import Layout, expected_core_running; print(int(expected_core_running(Layout())))')
+systemctl start nara-panel
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c 'import sys; from nara.maintenance import Layout, verify_installation; verify_installation(Layout(), bool(int(sys.argv[1])))' "$expected_core"
 if [ -f /etc/nara-panel/https/current/metadata.json ]; then
     if ! PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m nara.maintenance restore-https; then
         ui_warn 'Panel installed, but saved HTTPS could not be verified. Use menu 4 to repair the certificate/proxy; direct access remains restricted to the saved bind address.'

@@ -134,6 +134,15 @@ class APITests(unittest.TestCase):
         self.assertEqual(self.request("/api/state")[0], 200)
         self.assertEqual(self.request("/api/health")[0], 200)
 
+    def test_health_waits_for_core_statistics_readiness(self):
+        self.runtime.process = mock.Mock()
+        self.runtime.process.poll.return_value = None
+        self.assertFalse(self.request('/api/health')[1]['core_running'])
+        self.runtime.started = time.time()
+        self.assertTrue(self.request('/api/health')[1]['core_running'])
+        self.runtime.process.poll.return_value = 1
+        self.assertFalse(self.request('/api/health')[1]['core_running'])
+
     def test_login_cookie_and_csrf(self):
         self.login()
         self.assertEqual(self.request("/api/state")[0], 200)

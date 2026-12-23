@@ -94,34 +94,28 @@ def restore(store, runtime, value, server_address=None):
         staging, _ = runtime.prepare(state, totals)
         import shutil
         shutil.rmtree(staging, ignore_errors=True)
-        old_state = store.get('state'); was_running = runtime.running
-        before = None
-        old_totals = store.totals()
-        old_keys = {key: store.get(key) for key in ('traffic_settings','telegram','client_delivery','managed_lifetime','panel_traffic_baseline')}
+        settings = {
+            'traffic_settings': conf,
+            'telegram': {**(telegram if telegram is not None else notifications.settings(store)), 'enabled': False},
+            'client_delivery': client_delivery.validate({
+                **(value.get('client_delivery') or client_delivery.settings(store)),
+                'smtp_enabled': False, 'bot_enabled': False,
+            }),
+            'managed_lifetime': value.get('managed_lifetime', 0),
+            'panel_traffic_baseline': value.get('panel_traffic_baseline', 0),
+        }
+        was_running = runtime.running
+        previous = runtime.active
         try:
-            if runtime.running:runtime.stop()
-            old_totals=store.totals()  # Includes the final live collection.
-            before=snapshot(store)
-            with store.connect() as db:
-                db.execute('DELETE FROM traffic')
-                db.executemany('INSERT INTO traffic VALUES(?,?,?)', [(key, row['upload'], row['download']) for key,row in totals.items()])
-                for key, item in {'traffic_settings':conf, 'telegram':telegram if telegram is not None else {**notifications.settings(store),'enabled':False},
-                                  'client_delivery':client_delivery.validate({**(value.get('client_delivery') or client_delivery.settings(store)),'smtp_enabled':False,'bot_enabled':False}),
-                                  'managed_lifetime':value.get('managed_lifetime',0), 'panel_traffic_baseline':value.get('panel_traffic_baseline',0)}.items():
-                    if key=='telegram':item={**item,'enabled':False}
-                    db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)',(key,json.dumps(item)))
-                db.execute("UPDATE notifications SET status='cancelled' WHERE status='queued'")
-                db.execute("UPDATE client_messages SET status='cancelled' WHERE status='queued'")
-            runtime.apply(state, save=True)
+            if was_running:
+                runtime.stop()
+            # Include the final collection in the snapshot. Leave all live records
+            # untouched until the replacement core passes its startup checks.
+            before = snapshot(store)
+            runtime.apply(state, save=True, restore=(totals, settings))
         except Exception:
-            with store.connect() as db:
-                db.execute('DELETE FROM traffic')
-                db.executemany('INSERT INTO traffic VALUES(?,?,?)', [(key,row['upload'],row['download']) for key,row in old_totals.items()])
-                for key,item in old_keys.items():
-                    if item is None:db.execute('DELETE FROM kv WHERE key=?',(key,))
-                    else:db.execute('INSERT OR REPLACE INTO kv VALUES(?,?)',(key,json.dumps(item)))
-                db.execute("INSERT OR REPLACE INTO kv VALUES('state',?)",(json.dumps(old_state),))
-            if was_running:runtime.apply(old_state, save=True)
+            if was_running and not runtime.running:
+                runtime.apply(previous, persist=False)
             raise
         store.audit('Portable backup restored; destination URLs and administrator retained')
         return {'ok':True, 'backup_path':before['path'], 'revision':state['revision']}

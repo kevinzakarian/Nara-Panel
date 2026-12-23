@@ -138,7 +138,8 @@ class Runtime:
                     deltas.append((parts[1][7:], direction, value - previous))
                 elif parts[0] == 'inbound' and parts[1] in inbound_ids:
                     inbound_deltas.append((inbound_ids[parts[1]], direction, value - previous))
-        self.store.add_traffic(deltas, inbound_deltas)
+        zone = (self.active or {}).get("settings", {}).get("time_zone", "UTC")
+        self.store.add_traffic(deltas, inbound_deltas, zone=zone)
         self.baseline = counters
         self.last_stats = time.time()
         self.stats_error = ""
@@ -226,7 +227,7 @@ class Runtime:
             raise ValueError(message + "Previous settings were kept; details are in the private core.log.")
         path.unlink(missing_ok=True)
 
-    def launch(self, generation):
+    def launch(self, generation, *, defer_accounting=False):
         try:
             with socket.create_connection(("127.0.0.1", self.stats_port), timeout=.3):
                 raise ValueError("The statistics port is already in use")
@@ -236,6 +237,7 @@ class Runtime:
         if log_path.exists() and log_path.stat().st_size > 2_000_000:
             log_path.unlink()
         self.log_file = open(log_path, "a", opener=lambda p, f: os.open(p, f, 0o600))
+        self.started = None
         self.process = subprocess.Popen([self.binary, "run", "-c", str(generation / "config.json")],
                                         stdout=self.log_file, stderr=self.log_file, start_new_session=True)
         self.baseline = {}
@@ -243,7 +245,12 @@ class Runtime:
         while time.monotonic() < deadline:
             require(self.running, "Core exited during startup; check ports and certificates")
             try:
-                self.collect()
+                if defer_accounting:
+                    # Probe without writing candidate usage into the previous workspace.
+                    # The first normal collection includes all bytes since launch.
+                    stats.query(self.stats_port)
+                else:
+                    self.collect()
                 time.sleep(.15)
                 require(self.running, "Core exited during startup")
                 self.started = time.time()
@@ -272,11 +279,13 @@ class Runtime:
         self.presence_counts = {}
         self.presence_checked = None
 
-    def apply(self, state, persist=True, save=False, reset_client=None):
+    def apply(self, state, persist=True, save=False, reset_client=None, restore=None):
         with self.lock:
             if self.running:
                 self.collect()  # Keep the working core when accounting is unavailable.
             def usage():
+                if restore is not None:
+                    return restore[0]
                 totals = self.store.totals()
                 if reset_client:
                     for client_id in reset_client if isinstance(reset_client, list) else [reset_client]:
@@ -286,7 +295,7 @@ class Runtime:
             old = self.generation
             was_running = self.running
             # Link rotation, notes, public URL, and equivalent edits need no restart.
-            if save and was_running and old and not reset_client:
+            if save and was_running and old and not reset_client and restore is None:
                 expected = self.with_presence(build_config(state, usage(), old, self.stats_port))
                 certificates_match = all((old / (t["id"] + suffix)).exists() and
                     (old / (t["id"] + suffix)).read_text() == t[key]
@@ -304,9 +313,9 @@ class Runtime:
                 # Final counters can cross a quota boundary while validation runs.
                 config = self.with_presence(build_config(state, usage(), generation, self.stats_port))
                 atomic_write(generation / "config.json", json.dumps(config, indent=2))
-                self.launch(generation)
+                self.launch(generation, defer_accounting=restore is not None)
                 if persist:
-                    self.store.commit_configuration(state, save=save, reset_client=reset_client)
+                    self.store.commit_configuration(state, save=save, reset_client=reset_client, restore=restore)
             except Exception as exc:
                 self.stop(collect=False)
                 shutil.rmtree(generation, ignore_errors=True)

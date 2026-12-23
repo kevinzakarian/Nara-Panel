@@ -98,8 +98,13 @@ def unpack(archive, destination, manifest, arch):
     return destination/'sing-box'
 
 
-def fetch(manifest, arch, destination):
+def fetch(manifest, arch, destination, bundles=None):
     url, _=artifact(manifest,arch)
+    if bundles is not None:
+        archive = bundles / manifest['assets']['linux-' + arch]['name']
+        if archive.exists():
+            print(f'[NARA] Verifying bundled core for Linux {arch}...', flush=True)
+            return unpack(archive, destination, manifest, arch)
     with tempfile.TemporaryDirectory(prefix='nara-download-') as directory:
         archive=Path(directory)/'core.tar.gz'
         print(f'[NARA] Downloading verified Sing-box {manifest["version"]} for Linux {arch}...',flush=True)
@@ -117,7 +122,7 @@ def main():
     args=parser.parse_args()
     try:
         manifest=json.loads(args.manifest.read_text())
-        fetch(manifest,args.arch or architecture(),args.output)
+        fetch(manifest,args.arch or architecture(),args.output,args.manifest.parent/'core-bundles')
     except (OSError,ValueError,KeyError,TypeError,tarfile.TarError,subprocess.SubprocessError) as exc:
         parser.exit(1,'NARA core download failed: '+str(exc)+'\nThe existing installation was kept. Retry the download; compilation is never used as a fallback.\n')
 

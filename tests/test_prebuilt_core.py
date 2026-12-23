@@ -85,6 +85,32 @@ class PrebuiltCoreTests(unittest.TestCase):
             core.fetch(self.manifest,'amd64',self.destination)
         self.assertEqual(run.call_count,1)
 
+    def test_bundled_core_uses_same_verification_without_network_fallback(self):
+        self.bundle()
+        local = self.root / self.manifest['assets']['linux-amd64']['name']
+        self.archive.rename(local)
+        with mock.patch.object(core.subprocess, 'run') as download:
+            binary = core.fetch(self.manifest, 'amd64', self.destination, self.root)
+            self.assertEqual(binary.read_bytes(), self.payload['sing-box'])
+            local.write_bytes(b'broken')
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                core.fetch(self.manifest, 'amd64', self.root/'unused', self.root)
+        download.assert_not_called()
+
+    def test_release_versions_and_architectures_match(self):
+        from nara import __version__, native
+        release = json.loads(Path('release.json').read_text())
+        build = json.loads(Path('core-build.json').read_text())
+        manifest = json.loads(Path('core-release.json').read_text())
+        self.assertEqual(release, {'version':__version__, 'core_version':native.VERSION})
+        self.assertEqual(build['version'], native.VERSION)
+        for key in ('version','upstream_commit','release_tag'):
+            self.assertEqual(build[key], manifest[key])
+        for arch in ('amd64','arm64'):
+            core.artifact(manifest, arch)
+        self.assertIn('v'+__version__, Path('web/index.html').read_text())
+        self.assertIn('nara-panel:'+__version__, Path('compose.yaml').read_text())
+
     def test_host_architectures_and_untrusted_artifact_fields(self):
         self.assertEqual(core.architecture('aarch64'),'arm64');self.assertEqual(core.architecture('x86_64'),'amd64')
         with self.assertRaises(ValueError):core.architecture('i686')

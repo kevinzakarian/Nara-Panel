@@ -57,7 +57,7 @@ Client fields are `name`, `note`, `enabled`, `quota_bytes`, `expires_at`, `inbou
 curl --fail-with-body -X POST "$NARA_API/clients"   -H "Authorization: Bearer $NARA_KEY" -H 'Content-Type: application/json'   -H 'If-Match: "12"'   --data '{"inbound_ids":["INBOUND_ID"],"quota_bytes":10737418240,"tags":["monthly"]}'
 ```
 
-Native records use `{"name":"optional label","enabled":true,"config":{...}}`. The `config` is the exact Sing-box 1.14.3 object; NARA sets `mode: native`. Get `/schema` for the pinned JSON schema or inspect an existing resource. Managed inbounds/TLS profiles retain their panel model, available through `/state`; private fields require the secrets scope. Do not insert native users into a managed account inbound.
+Native records use `{"name":"optional label","enabled":true,"config":{...}}`. The `config` is the exact Sing-box 1.14.11 object; NARA sets `mode: native`. Get `/schema` for the pinned JSON schema or inspect an existing resource. Managed inbounds/TLS profiles retain their panel model, available through `/state`; private fields require the secrets scope. Do not insert native users into a managed account inbound.
 
 ```json
 {"config":{"type":"udp","tag":"dns-google","server":"8.8.8.8","server_port":53}}

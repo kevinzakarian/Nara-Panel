@@ -1,15 +1,15 @@
 {
-  "version": "1.14.4",
-  "upstream_commit": "c005f35300ce76427dc285481ec5695f5b179cd2",
-  "release_tag": "core-v1.14.4-nara.1",
+  "version": "1.14.11",
+  "upstream_commit": "dd41fd809165ededc39f55d8017713cc7a223b30",
+  "release_tag": "core-v1.14.11-nara.1",
   "assets": {
     "linux-amd64": {
-      "name": "nara-sing-box-1.14.4-linux-amd64.tar.gz",
-      "sha256": "213a9d4d13ccf8b6e1706104c1be5a18680afdce254be40d77214dfee957cc34"
+      "name": "nara-sing-box-1.14.11-linux-amd64.tar.gz",
+      "sha256": "2190e325cfc21ea0b88a9d3d0ab10e245cc26d3faae3e2df2765fa498719de4e"
     },
     "linux-arm64": {
-      "name": "nara-sing-box-1.14.4-linux-arm64.tar.gz",
-      "sha256": "86107593475a04828e4b739aac1971364d2f03b850ad15efaced85af26355eb7"
+      "name": "nara-sing-box-1.14.11-linux-arm64.tar.gz",
+      "sha256": "471ad8698922b51fc14a090a814eb1f65ea6f69a2ce6aef0deab7e43e736ee2a"
     }
   }
 }

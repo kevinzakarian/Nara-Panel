@@ -15,6 +15,18 @@ def row(config, ident='native'):
 
 
 class NativeTests(unittest.TestCase):
+    def test_removed_services_must_be_disabled_and_are_preserved_for_review(self):
+        for kind in ('ccm', 'ocm'):
+            state = initial_state()
+            service = row({'type': kind, 'tag': 'old'})
+            state['services'] = [service]
+            with self.assertRaisesRegex(ValueError, 'Disable'):
+                validate(state)
+            service['enabled'] = False
+            config = build_config(state, {}, Path('.'), check_all=True)
+            self.assertEqual(config.get('services', []), [])
+            self.assertEqual(state['services'][0]['config']['type'], kind)
+
     def test_legacy_direct_action_and_duplicate_group_members_do_not_break_upgrade(self):
         state = initial_state()
         legacy = {'domain': ['example.test'], 'action': 'direct', 'bind_interface': 'old'}

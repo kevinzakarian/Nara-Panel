@@ -1,9 +1,9 @@
-"""Exact, bundled 1.14.4 configuration vocabulary for complete core editors."""
+"""Exact, bundled 1.14.11 configuration vocabulary for complete core editors."""
 import copy
 import json
 from pathlib import Path
 
-VERSION = "1.14.4"
+VERSION = "1.14.11"
 DATA = Path(__file__).with_name("schema")
 SCHEMA = json.loads((DATA / f"sing-box-{VERSION}.schema.json").read_text())
 HELP = json.loads((DATA / "field-help.json").read_text())
@@ -67,14 +67,21 @@ def duplicate_group_members(config):
             and all(isinstance(tag, str) for tag in members) and len(set(members)) != len(members))
 
 
+def retired_service(collection, row):
+    return collection == "services" and row.get("config", {}).get("type") in ("ccm", "ocm")
+
+
 def validate_record(collection, row):
     config = row.get("config")
     if not isinstance(config, dict) or not config:
         raise ValueError("Core settings must be a nonempty object")
     if len(json.dumps(config)) > 500_000:
         raise ValueError("Core settings are too large")
+    if retired_service(collection, row):
+        if row.get("enabled", True) is not False:
+            raise ValueError(f"Sing-box {VERSION} removed CCM and OCM. Disable these services before upgrading.")
     allowed_types = types(COLLECTIONS[collection])
-    if allowed_types and config.get("type") not in allowed_types:
+    if allowed_types and config.get("type") not in allowed_types and not retired_service(collection, row):
         optional_type = any("type" not in item.get("required",[]) for item in variants(SCHEMA["$defs"][COLLECTIONS[collection]]))
         if config.get("type") not in (None, "") or not optional_type:
             raise ValueError("Unsupported " + collection + " type for Sing-box " + VERSION)

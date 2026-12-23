@@ -164,13 +164,16 @@ def controller(source):
         os.write(control,b'w');expect(b'writable\n')
         print('Real systemd upgrade passed: blocked runuser, live owner WAL backup, API job, restart, version, account/core preservation and subsequent database writes.')
         # Start a real core, then force only the post-switch startup to fail.
-        # The next retry uses the unmodified, publicly pinned download.
+        # The retry uses the unmodified fetcher. Provide the candidate archive
+        # beside the installed manifest when testing before publication.
+        if any((source/'core-bundles').glob('*.tar.gz')):
+            shutil.copytree(source/'core-bundles', APP/'nara/core-bundles')
         state=request('state')
         request('apply',{'revision':state['revision']},csrf)
         fetcher=APP/'scripts/fetch-core.py'
         original=fetcher.read_text()
-        fetcher.write_text(original.replace('        fetch(manifest,args.arch or architecture(),args.output)',
-            '''        binary=fetch(manifest,args.arch or architecture(),args.output)
+        call = next(line for line in original.splitlines() if line.strip().startswith('fetch(manifest,'))
+        fetcher.write_text(original.replace(call, call.replace('fetch(', 'binary=fetch(') + '''
         binary.rename(binary.with_name("sing-box-real"))
         binary.write_text('#!/bin/sh\\n[ "$1" != run ] || exit 1\\nexec "$(dirname "$0")/sing-box-real" "$@"\\n')
         binary.chmod(0o755)'''))

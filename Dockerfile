@@ -3,6 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
     && rm -rf /var/lib/apt/lists/*
 COPY scripts/fetch-core.py /fetch-core.py
 COPY core-release.json /core-release.json
+COPY core-bundles/ /core-bundles/
 ARG TARGETARCH
 RUN python /fetch-core.py --arch "$TARGETARCH" --output /core
 

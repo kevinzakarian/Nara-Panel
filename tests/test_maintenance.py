@@ -500,7 +500,7 @@ fi
 exit 0''',
             }
             fake_python = root / 'new-python'
-            fake_python.write_text('#!/bin/sh\nif [ "${2:-}" = pip ] || [ "${1:-}" = -c ]; then exit 0; fi\nexit 37\n')
+            fake_python.write_text('#!/bin/sh\ncase "${2:-}" in *verify_installation*) exit 37 ;; *expected_core_running*) echo 1 ;; esac\nexit 0\n')
             fake_python.chmod(0o755)
             old_python = app / '.venv/bin/python'
             old_python.write_text('#!/bin/sh\necho original-python\n')

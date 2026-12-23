@@ -399,7 +399,8 @@ def build_config(state, totals, cert_dir, stats_port=10085, check_all=False):
         config["outbounds"] += custom_outbounds
     for key in ("endpoints", "services", "certificate_providers", "http_clients", "network_namespaces"):
         if state.get(key):
-            config[key] = [native.record(r) for r in state[key] if check_all or r.get("enabled", True)]
+            config[key] = [native.record(r) for r in state[key]
+                           if (check_all or r.get("enabled", True)) and not native.retired_service(key, r)]
     native.validate_references(config, {row.get("tag", "") for row in state["inbounds"]+state.get("endpoints", [])})
     return config
 

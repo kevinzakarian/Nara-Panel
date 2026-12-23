@@ -40,10 +40,20 @@ test('required targets follow the official actions and JSON can inspect an incom
  const f=app();try{f.w.testRule.edit(false,{action:'route'});assert.throws(()=>f.w.testRule.read(),/Set outbound/);f.w.document.querySelector('#native-rule-json').click();assert.ok(f.w.document.querySelector('[name=route_json]'));f.w.testRule.edit(true,{action:'evaluate'});assert.throws(()=>f.w.testRule.read(),/Set server/);f.w.testRule.edit(false,{action:'bypass'});assert.deepEqual(JSON.parse(JSON.stringify(f.w.testRule.read())),{action:'bypass'});}finally{f.close();}
 });
 
+test('legacy numeric route delays retain their nanosecond value in the duration editor',()=>{
+ const f=app();
+ try{
+  for(const delay of [0,300,300000000]){
+   f.w.testRule.edit(false,{action:'route',outbound:'direct',fallback_delay:delay});
+   assert.equal(f.w.testRule.read().fallback_delay,delay+'ns');
+  }
+ }finally{f.close();}
+});
+
 test('native editor output for every action passes the real pinned core check',{skip:!process.env.SING_BOX_TEST_BINARY},()=>{
  const os=require('node:os'),path=require('node:path'),folder=fs.mkdtempSync(path.join(os.tmpdir(),'nara-native-rules-')),f=app();
  try{
-  const traffic=[{action:'route',outbound:'direct',fallback_delay:300},{action:'route-options',override_port:443,tls_fragment:false},{action:'bypass',outbound:'direct'},{action:'reject',method:'drop'},{action:'hijack-dns',port:53},{action:'sniff',sniffer:['tls','http']},{action:'resolve',server:'bootstrap',strategy:'prefer_ipv4'},{type:'logical',mode:'or',rules:[{domain_suffix:'example.com'},{port:[443]}],action:'route',outbound:'direct'}];
+  const traffic=[{action:'route',outbound:'direct',fallback_delay:'300ms'},{action:'route-options',override_port:443,tls_fragment:false},{action:'bypass',outbound:'direct'},{action:'reject',method:'drop'},{action:'hijack-dns',port:53},{action:'sniff',sniffer:['tls','http']},{action:'resolve',server:'bootstrap',strategy:'prefer_ipv4'},{type:'logical',mode:'or',rules:[{domain_suffix:'example.com'},{port:[443]}],action:'route',outbound:'direct'}];
   const dns=[{action:'route',server:'bootstrap',query_type:['A',28]},{action:'evaluate',server:'bootstrap',tag:'next'},{action:'respond',match_response:'checked'},{action:'route-options',rewrite_ttl:0},{action:'reject',method:'drop'},{action:'predefined',rcode:'NOERROR',answer:['example.com. 60 IN A 192.0.2.1']},{type:'logical',mode:'and',rules:[{match_response:true,response_rcode:'NOERROR'},{query_type:'A'}],action:'respond'}];
   for(const [isDNS,cases] of [[false,traffic],[true,dns]])for(const rule of cases){
    f.w.testRule.edit(isDNS,rule);const value=JSON.parse(JSON.stringify(f.w.testRule.read()));assert.deepEqual(value,rule);

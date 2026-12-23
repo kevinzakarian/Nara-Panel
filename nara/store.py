@@ -109,12 +109,20 @@ class Store:
             ))
             db.execute("INSERT INTO audit(at,message) VALUES(?,?)", (time.time(), "Workspace reset to factory defaults"))
 
-    def commit_configuration(self, state, save=False, reset_client=None):
+    def commit_configuration(self, state, save=False, reset_client=None, restore=None):
         """Publish the active model, optional edits, and a usage reset together."""
         with self.connect() as db:
             records = [("active", state), ("autostart", True)]
             if save:
                 records.append(("state", state))
+            if restore is not None:
+                totals, settings = restore
+                records.extend(settings.items())
+                db.execute("DELETE FROM traffic")
+                db.executemany("INSERT INTO traffic(id,upload,download) VALUES(?,?,?)",
+                               [(key, row['upload'], row['download']) for key, row in totals.items()])
+                db.execute("UPDATE notifications SET status='cancelled' WHERE status='queued'")
+                db.execute("UPDATE client_messages SET status='cancelled' WHERE status='queued'")
             for key, value in records:
                 db.execute("INSERT OR REPLACE INTO kv VALUES(?,?)", (key, json.dumps(value)))
             if reset_client:
@@ -134,9 +142,12 @@ class Store:
         with self.connect() as db:
             return {r[0]: {"upload": r[1], "download": r[2]} for r in db.execute("SELECT id,upload,download FROM traffic")}
 
-    def add_traffic(self, deltas, inbound_deltas=()):
+    def add_traffic(self, deltas, inbound_deltas=(), *, zone=None):
         if not deltas and not inbound_deltas:
             return
+        from . import traffic, timezones
+        now = time.time()
+        long_step = traffic.history_step(now, zone or timezones.name(self.get('state')))
         with self.connect() as db:
             for client_id, direction, value in deltas:
                 if direction not in ("upload", "download") or value < 0:
@@ -145,21 +156,18 @@ class Store:
                 query={"upload":"UPDATE traffic SET upload=upload+? WHERE id=?",
                        "download":"UPDATE traffic SET download=download+? WHERE id=?"}[direction]
                 db.execute(query, (value, client_id))
-                from .traffic import record
-                record(db, 'client', client_id, value if direction == 'upload' else 0, value if direction == 'download' else 0, time.time())
-            from .traffic import record
+                traffic.record(db, 'client', client_id, value if direction == 'upload' else 0, value if direction == 'download' else 0, now, long_step)
             for ident, direction, value in inbound_deltas:
                 if direction not in ('upload', 'download') or value < 0:
                     raise ValueError('Invalid inbound traffic counter')
-                record(db, 'inbound', ident, value if direction == 'upload' else 0, value if direction == 'download' else 0, time.time())
+                traffic.record(db, 'inbound', ident, value if direction == 'upload' else 0, value if direction == 'download' else 0, now, long_step)
             amount = sum(value for _, _, value in deltas)
             db.execute("INSERT OR IGNORE INTO kv VALUES('managed_lifetime','0')")
             db.execute("UPDATE kv SET value=CAST(CAST(value AS INTEGER)+? AS TEXT) WHERE key='managed_lifetime'", (amount,))
             db.execute("INSERT OR IGNORE INTO kv VALUES('traffic_history_since',?)", (json.dumps(time.time()),))
             row = db.execute("SELECT value FROM kv WHERE key='history_pruned'").fetchone()
-            now = time.time()
             if not row or now-float(row[0]) > 3600:
-                db.execute('DELETE FROM traffic_history WHERE (step=300 AND at<?) OR (step=3600 AND at<?)', (now-2*86400, now-100*86400))
+                traffic.prune(db, now)
                 db.execute("INSERT OR REPLACE INTO kv VALUES('history_pruned',?)", (json.dumps(now),))
 
     def session(self, raw):

@@ -1,6 +1,6 @@
 """Minimal protobuf codec for sing-box's documented V2Ray StatsService.
 
-Wire schema: experimental/v2rayapi/stats.proto in sing-box v1.14.3.
+Wire schema: experimental/v2rayapi/stats.proto in sing-box v1.14.11.
 grpcio supplies HTTP/2; no generated code or protoc is needed at runtime.
 """
 

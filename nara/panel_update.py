@@ -120,8 +120,13 @@ def apply(paths, job):
                 traceback.print_exc(file=output)
                 raise ValueError('Private backup failed; no update was installed. Review /var/log/nara-panel-update.log') from None
             progress(70,'Installing the release and restarting the panel')
+            from .maintenance import expected_core_running
+            expected = expected_core_running(paths)
             run_installer(source, output)
         progress(90,'Checking the updated panel health')
-        if panel_health(paths).get('version') != release:
+        health = panel_health(paths)
+        if health.get('core_running') is not expected:
+            raise ValueError("Updated core state differs from the saved startup setting. Review the private server update log")
+        if health.get('version') != release:
             raise ValueError("Updated panel did not report the expected version; review the private server update log")
     return {'version':release, 'backup_created':True}

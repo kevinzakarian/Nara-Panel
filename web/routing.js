@@ -90,6 +90,8 @@ function nativeRuleChoices(){
 function editNativeRule(collection,item={},preset){
  const dns=collection==='dns_rules',original=structuredClone(preset||legacyCoreConfig(collection,item)),initialType=original.type==='logical'?'logical':'default',initialAction=original.action==='direct'&&!dns?'route':original.action||'route';
  const actions=CoreSchema.branches(CoreSchema.byName(dns?'DNSRuleAction':'RuleAction')).map(schema=>schema.properties.action.const),base=dns?'dns':'route';
+ // Legacy numeric route delays are nanoseconds in the upstream compatibility decoder.
+ if(!dns&&Number.isSafeInteger(original.fallback_delay))original.fallback_delay=original.fallback_delay+'ns';
  if(!dns&&original.action==='direct'){
   // Preserve match conditions; the removed dial options belong on an outbound.
   const allowed=nativeRuleSchemas(false,initialType,'route').match.properties;

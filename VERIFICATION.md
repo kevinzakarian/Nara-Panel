@@ -1,12 +1,37 @@
-# Verification — NARA 0.14.0 · 2026-10-18
+# NARA Panel 1.14.11.1 verification
 
-- **182 frontend tests passed without skips.** Coverage includes all pinned rule/action fields, typed scalar/list round trips, searchable multiple selection, custom identities/numeric DNS query types, clearing values, action remounting, all three palettes, device preference changes, saved appearance controls and account/live-connection badge distinctions. Every traffic/DNS action and logical forms are checked with the real 1.14.3 core.
-- **348 Python tests passed without skips** in the final complete run (459.969 seconds), using the real compatible core and official Caddy 2.4.6/2.6.2 binaries. An initial VMess fixture timeout did not recur in its isolated rerun or final full run. A separate build-runner test exposed its 250 ms interpreter-startup race on a busy host; its fixture budget is now one second while its child still sleeps for ten seconds, preserving real timeout/retry coverage.
-- The new live presence test opens an authenticated VLESS traffic connection, checks its identity/count through the official private API, rejects an invalid secret, closes the flow and checks that it disappears. Decoder tests exclude closed and unmanaged identities. Accounting, quota enforcement, metadata changes without core restart, rollback and portable operations retain their full regression coverage.
-- **All four native Linux jobs passed** on implementation commit `1e3be9e`: Linux amd64 and arm64 without Go/Git, a real systemd upgrade with a live WAL database, and SSH migration to a disposable destination. [GitHub Actions run](https://github.com/kevinzakarian/Nara-Panel/actions/runs/39157080182). The final evidence-only commit adds this report and screenshots; implementation files are unchanged.
+Local run on 23 December 2026 using macOS arm64, Python 3.12.16, grpcio 1.86.1, OpenSSL 3.5.10, Node.js 26.15.0 and Caddy 2.11.9.
 
-Browser verification used disposable loopback services and synthetic accounts. All six skin/mode combinations were saved and rendered in the real panel. A live account displayed **Online · 1 connection**, independently of its Active eligibility. Searchable inbound/account selection and route-target saving were exercised. Settings uses one Save action, section shortcuts and immediate appearance preview. The update-available banner in screenshots is simulated fixture data, not a claim about a later release. At the 1280 px browser width, both version components and their contents were measured inside their separate bounds with no overlap. No production server, customer account or external notification was modified.
+| Suite | Passed | Failed | Skipped |
+| --- | ---: | ---: | ---: |
+| Python unittest | 372 | 0 | 0 |
+| Node.js test runner | 189 | 0 | 0 |
+| Total | 561 | 0 | 0 |
 
-Actual rendering screenshots: `screenshots/settings-skins-0.14.0.png`, `screenshots/routing-combos-0.14.0.png`, `screenshots/clients-online-0.14.0.png`, `screenshots/version-strip-0.14.0.png` and `screenshots/{ember,volt,lagoon}-{light,dark}-0.14.0.png`. They show the implemented panel rather than the earlier generated concepts.
+## Runtime and upgrade checks
 
-The live monitor uses a random-secret, loopback-only API service with dashboard download disabled and bounded 4 MiB/1.5-second reads. Only aggregate counts reach dashboard responses. Existing public/private user-defined API services are retained. Idle VPN transports may have no open traffic flows; unavailable or stale samples are marked explicitly. Runtime API credentials are not persisted in portable settings backups. Skin changes add no new runtime dependencies, remote fonts, libraries or assets.
+- Built the macOS arm64 accounting core from [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/tree/dd41fd809165ededc39f55d8017713cc7a223b30) with Go 1.27.1, upstream platform tags and `with_v2ray_api`. Go module verification passed. The configuration schema and English field help were regenerated from the matching official binary and source.
+- Tests used local accounts and loopback listeners for real connection, quota, accounting, presence, configuration and HTTPS checks. The full Python run took 176.519 seconds.
+- A separate launch check used isolated databases and both HTTP listeners. The installer accepted a healthy running core and an intentionally stopped core. It rejected a missing executable when the database required autostart.
+- Regression tests cover loss of readiness, an incorrect panel version, failed restore after final traffic collection, SQLite transaction failure, preservation of both message queues, disabled legacy CCM and OCM records, and numeric route delays.
+- Calendar tests cover Tehran, Kathmandu, St. John's and UTC across a shared week and month boundary. New data in fractional-offset zones uses 15-minute long-term buckets. For older data, a boundary can be reconstructed while five-minute samples remain. An older UTC hourly total alone cannot reveal the exact split.
+- Both Linux builds were cross-compiled with accounting, QUIC and the matching Cronet library. Each local archive passed the installer checks for SHA-256, ELF architecture, upstream revision and payload hashes. Extracted binaries and libraries matched their respective build outputs.
+- Shell syntax, `git diff --check` and GitHub Actions syntax checks with actionlint 1.7.12 passed.
+
+## Reproduction
+
+Use a Python virtual environment with `requirements.txt`, a matching platform build of the accounting core, Caddy, OpenSSL and the Node dependencies. Set both executable paths to local files before running the commands.
+
+```sh
+export SING_BOX_TEST_BINARY=/absolute/path/to/sing-box
+export NARA_TEST_CADDY_BINARIES=/absolute/path/to/caddy
+export NARA_TEST_PYTHON="$PWD/.venv/bin/python"
+export PYTHONDONTWRITEBYTECODE=1
+.venv/bin/python -m unittest discover -s tests -t . -v
+npm ci --ignore-scripts
+npm test
+```
+
+## Scope
+
+The Linux binaries were inspected on macOS. Native Linux execution, a live systemd upgrade, SSH migration and a Docker image build remain unverified for this revision. Push and pull request CI runs the Python and Node suites on Linux amd64 and arm64. Publishing is a separate manual action. This report covers local testing only.

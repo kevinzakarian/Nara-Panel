@@ -1,13 +1,16 @@
-name: Build and publish compatible core
+name: Test NARA and build compatible core
 
 on:
+  push:
+    branches: ['**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nara-core-release
+  group: nara-core-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -58,12 +61,29 @@ jobs:
             ~/go/pkg/mod
             ~/.cache/go-build
           key: core-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('core-build.json', 'scripts/build-core.sh') }}
-      - name: Check the binary and run real traffic/accounting integration
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Run Python and browser tests against the pinned core
+        env:
+          NARA_TEST_DIAGNOSTICS: '1'
+          PYTHONDONTWRITEBYTECODE: '1'
+          SING_BOX_TEST_BINARY: ${{ github.workspace }}/dist/core/sing-box
         run: |
           python3 -c 'import ctypes; ctypes.CDLL("./dist/core/libcronet.so")'
+          sudo apt-get update
+          sudo apt-get install -y python3-venv openssl caddy
           python3 -m venv .venv
           .venv/bin/pip install -r requirements.txt
-          NARA_TEST_DIAGNOSTICS=1 PYTHONDONTWRITEBYTECODE=1 SING_BOX_TEST_BINARY="$PWD/dist/core/sing-box" .venv/bin/python -m unittest tests.test_core tests.test_auto_apply -v
+          source .venv/bin/activate
+          export NARA_TEST_CADDY_BINARIES="$(command -v caddy)"
+          test -x "$NARA_TEST_CADDY_BINARIES"
+          npm ci --ignore-scripts
+          npm test
+          python -m unittest discover -s tests -t . -v
+          python scripts/package.py
+          (cd dist && sha256sum -c SHA256SUMS)
       - name: Diagnose UDP offload compatibility on failed fixtures
         if: failure()
         env:
@@ -73,19 +93,29 @@ jobs:
           SING_BOX_TEST_BINARY: ${{ github.workspace }}/dist/core/sing-box
         run: .venv/bin/python -m unittest tests.test_core.CoreTests.test_hysteria2_salamander_client_hijacks_dns_through_proxy tests.test_core.CoreTests.test_new_standalone_protocols_transfer -v
       - name: Package the binary and matching libraries
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
         env:
           ARCH: ${{ matrix.arch }}
         run: |
-          git clone --quiet --depth 1 --branch v1.14.3 https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/source"
+          version=$(python3 -c 'import json;print(json.load(open("core-build.json"))["version"])')
+          git clone --quiet --depth 1 --branch "v$version" https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/source"
           python3 scripts/package-core.py --binary "$PWD/dist/core/sing-box" --arch "$ARCH" --source "$RUNNER_TEMP/source"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
         with:
           name: core-${{ matrix.arch }}
           path: dist/core-release/*
           if-no-files-found: error
           retention-days: 7
-  publish:
+  test-packages:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/release/')
     needs: build
+    uses: ./.github/workflows/verify-prebuilt.yml
+    with:
+      candidate: true
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    needs: [build, test-packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -105,17 +135,20 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           tag=$(python3 -c 'import json;print(json.load(open("core-build.json"))["release_tag"])')
+          version=$(python3 -c 'import json;print(json.load(open("core-build.json"))["version"])')
           cd dist/core-release
           cat *.sha256 > SHA256SUMS
           sha256sum -c SHA256SUMS
           test "$(find . -name '*.tar.gz' | wc -l)" -eq 2
-          git clone --quiet --depth 1 --branch v1.14.3 https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/upstream"
+          git clone --quiet --depth 1 --branch "v$version" https://github.com/SagerNet/sing-box.git "$RUNNER_TEMP/upstream"
           expected=$(python3 -c 'import json,os;print(json.load(open(os.environ["GITHUB_WORKSPACE"]+"/core-build.json"))["upstream_commit"])')
           test "$(git -C "$RUNNER_TEMP/upstream" rev-parse HEAD)" = "$expected"
-          git -C "$RUNNER_TEMP/upstream" archive --format=tar.gz --prefix=sing-box-1.14.3/ HEAD > sing-box-1.14.3-source.tar.gz
+          git -C "$RUNNER_TEMP/upstream" archive --format=tar.gz --prefix="sing-box-$version/" HEAD > "sing-box-$version-source.tar.gz"
           cp "$GITHUB_WORKSPACE/core-build.json" .
-          cat > release-notes.md <<'NOTES'
-          Compatible Sing-box 1.14.3 binaries for NARA on Linux amd64 and arm64.
+          python3 "$GITHUB_WORKSPACE/scripts/stage-core.py" --directory . --revision "$GITHUB_SHA"
+          cp "$GITHUB_WORKSPACE/core-release.json" .
+          cat > release-notes.md <<NOTES
+          Compatible Sing-box $version binaries for NARA on Linux amd64 and arm64.
           Built from the pinned, unmodified upstream source with its standard capabilities plus with_v2ray_api and with_purego.
           Each archive includes sing-box, the matching Cronet library, upstream licenses, and build metadata.
           Both architectures pass actual traffic/accounting and automatic-apply integration tests before publication.
@@ -124,5 +157,5 @@ jobs:
           NOTES
           # Refuse overwriting an existing release or its checksums.
           if gh release view "$tag" >/dev/null 2>&1; then echo 'Release already exists; choose a new core build revision.' >&2; exit 1; fi
-          gh release create "$tag" --target "$GITHUB_SHA" --draft --title 'Sing-box 1.14.3 — NARA compatible build 1' --notes-file release-notes.md *.tar.gz SHA256SUMS core-build.json
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Sing-box $version — NARA compatible build" --notes-file release-notes.md *.tar.gz SHA256SUMS core-build.json core-release.json
           gh release edit "$tag" --draft=false --latest=false

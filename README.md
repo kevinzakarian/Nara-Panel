@@ -4,15 +4,47 @@ An independent English web panel for running **Sing-box on your own Linux server
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
+## NARA 1.14.11.1 · Sing-box 1.14.11
+
+This revision targets [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11).
+The route editor accepts duration strings such as `300ms` and preserves the nanosecond value of older numeric delays.
+Disable any CCM or OCM service on the old panel before upgrading. The new core removed both services. NARA retains disabled records and rejects enabled ones.
+
+The installer checks the panel version, subscription listener and expected core state before completing the upgrade.
+A failed portable restore leaves pending messages, usage and account settings intact.
+Weekly and monthly traffic charts now respect local midnight in half-hour and quarter-hour time zones.
+See [verification results](VERIFICATION.md) for coverage and remaining platform checks.
+
+### Install from the bundled Linux archive
+
+Use the bundled archive for this local build. The one-line launcher fetches the public branch and requires matching published core archives.
+On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
+The included cores need no separate download. System packages and Python dependencies still require network access.
+
+```sh
+sha256sum -c nara-panel_1.14.11.1_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.1_linux.tar.gz
+cd nara-panel
+sudo apt-get update
+sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata
+```
+
+For a new installation run `sudo sh scripts/install.sh`. For an existing managed installation, back up first and retain its entry settings.
+
+```sh
+sudo python3 -B -m nara.maintenance backup
+sudo env NARA_KEEP_ENTRY=1 sh scripts/install.sh
+```
+
 ## Included
 
 The default language is English. Overview versions and update status share one horizontal strip; the client summary ranks the five largest consumers. Core features are visible by default on new installations; Settings can hide the advanced Core features menu while keeping its configured services active.
 
 - **Overview:** Linux CPU, RAM, disk, load, uptime, hostname, assigned IPv4/IPv6 addresses, CPU model in its own labeled row, sampled network traffic, client traffic totals, core status, and recent events. Unavailable measurements are shown as unavailable.
-- **Inbounds:** all 19 Sing-box 1.14.4 types, including Shadowsocks, ShadowTLS, Hysteria, Snell 5/6, Naive, HTTP/SOCKS, TUN, transparent listeners and Cloudflared. Complete versioned forms include nested protocol/TLS/transport/listen options. Existing VLESS, VMess, Trojan, Hysteria2, TUIC and AnyTLS account management remains available. Standalone listeners manage their own credentials. See the [feature review](FEATURE_REVIEW.md).
+- **Inbounds:** all 19 Sing-box 1.14.11 types, including Shadowsocks, ShadowTLS, Hysteria, Snell 5/6, Naive, HTTP/SOCKS, TUN, transparent listeners and Cloudflared. Complete versioned forms include nested protocol/TLS/transport/listen options. Existing VLESS, VMess, Trojan, Hysteria2, TUIC and AnyTLS account management remains available. Standalone listeners manage their own credentials. See the [feature review](FEATURE_REVIEW.md).
 - **TLS:** import PEM certificate/key pairs, validate their match and SAN hostname, generate ECDSA self-signed certificates with one action, show expiry, and download the public certificate. Each profile has explicit client **Allow insecure**, SNI suppression, ALPN, TLS versions and handshake timeout.
 - **DNS:** all 15 typed resolvers, complete logical/default rules and actions, races/speculation, predefined replies, optimistic/cache controls and local/remote/inline rule sets.
-- **Routing:** native sing-box `default` / `logical` rule forms, every supported 1.14.4 match field and all seven actions with their own fields, nested match-only rules, ordered cards, destination groups and shared lists. JSON editing round-trips the same native object.
+- **Routing:** native sing-box `default` / `logical` rule forms, every supported 1.14.11 match field and all seven actions with their own fields, nested match-only rules, ordered cards, destination groups and shared lists. JSON editing round-trips the same native object.
 - **Core features:** five endpoint types, ten service types, certificate providers, HTTP clients, namespaces, logging, NTP, certificate trust and experimental cache/Clash API settings.
 - **Updates:** read-only checks for panel and stable upstream core releases when an authenticated browser enters the panel. Installed/latest versions, check status and update actions share one compact Overview card. Results persist across restarts; there is no daily timer or background polling schedule.
 - **Clients:** random ten-letter mixed-case default names, groups/tags, search and filters, exact-name bulk previews, patterned creation of up to 500 accounts, selection across pages and atomic bulk quota/expiry/access/reset/link operations; multiple inbound assignments, generated UUID/password, enabled state, expiry, traffic allowance, durable upload/download totals, reset usage, rotate subscription links, JSON configuration download, private Sing-box JSON subscription URLs with usage headers, and locally generated QR codes in official Sing-box remote-profile and direct JSON URL formats, with PNG download.
@@ -29,7 +61,7 @@ The interface defaults to **English and left-to-right**, with a 16 px body/input
 ## Requirements
 
 - Linux with systemd for direct installation; Python 3.10+, Python venv, OpenSSL 1.1.1+, CA certificates and iproute2 for interface discovery. Minimal older Linux installs can fall back to `hostname -I`.
-- Sing-box **1.14.4** with upstream standard capabilities plus `with_v2ray_api`. The installer downloads a prebuilt NARA-compatible core for Linux amd64/arm64. **Go, Git and a compiler are not required on the server.** Default SagerNet binaries omit the accounting capability, so the NARA builds are published separately with upstream notices and source.
+- Sing-box **1.14.11** with upstream standard capabilities plus `with_v2ray_api`. The installer downloads a prebuilt NARA-compatible core for Linux amd64/arm64. **Go, Git and a compiler are not required on the server.** Default SagerNet binaries omit the accounting capability, so the NARA builds are published separately with upstream notices and source.
 - Public server address and open inbound TCP/UDP ports. Panel and subscription URLs support HTTP and HTTPS. The server manager can set up a dedicated HTTPS reverse proxy, or you can use an existing one.
 
 The panel owns its Sing-box child process and configuration. Give it separate ports from any existing installation. The installer leaves host firewall, routes, DNS and other Sing-box services untouched. Native TUN/transparent/network-namespace features can change networking when you explicitly configure them and provide the required capabilities; see [host requirements](FEATURE_REVIEW.md#builds-and-host-requirements).
@@ -204,7 +236,7 @@ Use **Add option** within any object to add a field, including nested TLS/QUIC s
 
 ![Native traffic rule form](screenshots/routing-rule-0.13.0.png)
 
-The routing model follows the official [route options](https://sing-box.sagernet.org/configuration/route/), [matching logic](https://sing-box.sagernet.org/configuration/route/rule/) and [rule actions](https://sing-box.sagernet.org/configuration/route/rule_action/); validation uses the bundled 1.14.4 schema and installed core.
+The routing model follows the official [route options](https://sing-box.sagernet.org/configuration/route/), [matching logic](https://sing-box.sagernet.org/configuration/route/rule/) and [rule actions](https://sing-box.sagernet.org/configuration/route/rule_action/); validation uses the bundled 1.14.11 schema and installed core.
 
 Each authenticated panel entry starts a one-shot version check using fixed public GitHub endpoints. Opening the panel with an existing session also checks again; concurrent entries share a check already in progress. Login does not wait for GitHub, dashboard refreshes only read cached results, and no scheduled check runs while the panel is closed. Results persist across restarts. Failed checks show “Update check unavailable”; they do not mean the installed version is current.
 
@@ -253,6 +285,10 @@ For local maintainer builds, `scripts/build-core.sh` needs a compatible Go toolc
 
 ## Development and verification
 
+Push and pull request checks build the pinned core, run the Python and Node suites on Linux amd64 and arm64, then check the source package. Only a manual release run can publish a core. When releasing a new build, use its generated `core-release.json` to pin the exact published archives before distributing the source-only panel. Rebuilding a binary archive can change its checksum.
+
+For a bundled installer, place both matching archives in `core-bundles/` and run `python3 scripts/package.py --with-cores`. Run `python3 scripts/package.py` for the source-only release.
+
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
@@ -286,7 +322,7 @@ sudo -u nara-panel .venv/bin/python -m nara reset-password --data /var/lib/nara-
 - [Sing-box configuration](https://sing-box.sagernet.org/configuration/)
 - [V2Ray API and required build capability](https://sing-box.sagernet.org/configuration/experimental/v2ray-api/)
 - [DNS server configuration](https://sing-box.sagernet.org/configuration/dns/server/)
-- [Official source used for the core build](https://github.com/SagerNet/sing-box/tree/v1.14.4)
+- [Official source used for the core build](https://github.com/SagerNet/sing-box/tree/v1.14.11)
 
 NARA Panel is independent of SagerNet. Panel code is MIT licensed. Sing-box and third-party dependencies retain their respective licenses; the core is built separately from upstream GPL-licensed source.
 
@@ -299,7 +335,7 @@ MIT notice. The build script downloads the pinned upstream core and its separate
 licensed runtime dependencies from their official sources.
 
 
-Client controls follow the [official TUN HTTP proxy fields](https://sing-box.sagernet.org/configuration/inbound/tun/#platformhttp_proxy), [Clash mode behavior](https://sing-box.sagernet.org/configuration/experimental/clash-api/#default_mode), and the 1.14.3 core’s [mode-list calculation](https://github.com/SagerNet/sing-box/blob/v1.14.3/experimental/clashmode/mode_list.go). Native-app button visibility also depends on the app’s UI preferences. System HTTP Proxy is a separate control from starting/stopping the VPN.
+Client controls follow the [official TUN HTTP proxy fields](https://sing-box.sagernet.org/configuration/inbound/tun/#platformhttp_proxy), [Clash mode behavior](https://sing-box.sagernet.org/configuration/experimental/clash-api/#default_mode), and the 1.14.11 core’s [mode-list calculation](https://github.com/SagerNet/sing-box/blob/v1.14.11/experimental/clashmode/mode_list.go). Native-app button visibility also depends on the app’s UI preferences. System HTTP Proxy is a separate control from starting/stopping the VPN.
 
 
 Version **0.6.6** places DNS Display name beside Tag, removes the resolver enable checkbox and shows a compact automatic TLS summary for provider presets. Encrypted DNS still uses TLS; Custom resolvers keep editable server name and certificate verification. Existing hidden TLS trust settings and disabled resolver states are preserved. TLS certificates now use a table, and the footer groups NARA, its version and tagline.
@@ -386,7 +422,7 @@ The two-step migration wizard uses OpenSSH with an explicitly approved SHA-256 h
 
 ## Rules and client messaging
 
-Routing and DNS match forms use the pinned 1.14.3 vocabulary. Panel accounts map to stable `auth_user` identities (`client-ID`), while the detected `client` field means an application fingerprint. Source/inbound, domains, IP networks, ports, detected protocols, process/device state and shared lists are grouped by purpose. Destination domains and destination address predicates share an OR group; port/source groups and other conditions are combined with AND, following the [official rule semantics](https://sing-box.sagernet.org/configuration/route/rule/). DNS response fields use an earlier Evaluate response rule and `match_response`, followed by Respond or another action. Source metadata is available on hijacked client queries; internal core lookups can lack it.
+Routing and DNS match forms use the pinned 1.14.11 vocabulary. Panel accounts map to stable `auth_user` identities (`client-ID`), while the detected `client` field means an application fingerprint. Source/inbound, domains, IP networks, ports, detected protocols, process/device state and shared lists are grouped by purpose. Destination domains and destination address predicates share an OR group; port/source groups and other conditions are combined with AND, following the [official rule semantics](https://sing-box.sagernet.org/configuration/route/rule/). DNS response fields use an earlier Evaluate response rule and `match_response`, followed by Respond or another action. Source metadata is available on hijacked client queries; internal core lookups can lack it.
 
 The private page is a bearer credential. Anyone who receives it can see that account’s links and usage. Use HTTPS for remotely shared service pages and panel administration. Rotate the subscription link to invalidate its service page and bot binding. The page has no administrator session access, no third-party assets, no-store/referrer/frame protections and bounded request handling. A username or manually entered Telegram contact never grants bot access.
 

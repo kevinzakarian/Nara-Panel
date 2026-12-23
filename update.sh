@@ -96,30 +96,13 @@ install -m 644 "$source_dir/deploy/nara-panel-access.path" /etc/systemd/system/n
 install -m 644 "$source_dir/deploy/nara-panel-access.service" /etc/systemd/system/nara-panel-access.service
 systemctl daemon-reload
 systemctl enable --now nara-panel-access.path
-systemctl start nara-panel
 cd "$app_dir"
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python - <<'PY'
-import json, time, urllib.request
-from pathlib import Path
-from nara import __version__
-from nara.install_config import read_env
-settings = read_env(Path('/etc/nara-panel.env'))
-url = 'http://127.0.0.1:' + settings.get('NARA_PORT', '10000') + settings.get('NARA_WEB_PATH', '') + '/api/health'
-opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-for attempt in range(30):
-    try:
-        with opener.open(url, timeout=2) as response:
-            if response.status == 200 and json.load(response).get('version') == __version__:
-                print('NARA updated to ' + __version__ + '. Your panel URL, accounts, and core settings are preserved.')
-                break
-    except (OSError, ValueError):
-        time.sleep(1)
-else:
-    raise SystemExit('Service did not become ready. Review: journalctl -u nara-panel -n 50')
-PY
+expected_core=$(PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c 'from nara.maintenance import Layout, expected_core_running; print(int(expected_core_running(Layout())))')
+systemctl start nara-panel
+PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -c 'import sys; from nara.maintenance import Layout, verify_installation; verify_installation(Layout(), bool(int(sys.argv[1])))' "$expected_core"
 if [[ -f /etc/nara-panel/https/current/metadata.json ]]; then
     .venv/bin/python -m nara.maintenance restore-https
 fi
 .venv/bin/python -c 'from nara.maintenance import Layout, subscription_health; subscription_health(Layout())'
-echo 'Share refreshed subscription links/QR codes; subscriptions now use their own path and port.'
+echo 'NARA updated. Panel, core state and subscription listener verified.'
 rollback_needed=0
