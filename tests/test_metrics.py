@@ -13,8 +13,16 @@ class HardwareMetricsTests(unittest.TestCase):
                                  ('processor : 0\nProcessor : ARMv8 Processor rev 1\nHardware : Board\n', 'ARMv8 Processor rev 1')]:
             with mock.patch.object(Path, 'read_text', return_value=source):
                 self.assertEqual(r.cpu_model(), expected)
-        with mock.patch.object(Path, 'read_text', side_effect=OSError), mock.patch.object(r.os, 'uname', return_value=mock.Mock(sysname='Linux')):
+        with mock.patch.object(Path, 'read_text', side_effect=OSError), mock.patch.object(r.os, 'uname', return_value=mock.Mock(sysname='Linux')), mock.patch.object(r.subprocess, 'run', side_effect=FileNotFoundError):
             self.assertIsNone(r.cpu_model())
+
+    def test_missing_linux_model_ignores_lscpu_placeholders(self):
+        for model in (' - ', '  ', '0', None):
+            result = subprocess.CompletedProcess([], 0, json.dumps({'lscpu': [{'field': 'Model name:', 'data': model}]}))
+            with self.subTest(model=model), mock.patch.object(Path, 'read_text', return_value='model name : -\n'), \
+                    mock.patch.object(r.os, 'uname', return_value=mock.Mock(sysname='Linux')), \
+                    mock.patch.object(r.subprocess, 'run', return_value=result):
+                self.assertIsNone(r.cpu_model())
 
     def test_arm_cpu_without_a_brand_string_uses_lscpu_model(self):
         result=subprocess.CompletedProcess([],0,json.dumps({'lscpu':[{'field':'Model name:','data':'Neoverse-N1'}]}))

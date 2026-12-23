@@ -443,11 +443,14 @@ class Runtime:
 
 
 def cpu_model():
+    def valid_model(value):
+        return value and value != '-' and not value.isdigit()
+
     try:
         records = [line.split(':', 1) for line in Path('/proc/cpuinfo').read_text(errors='replace').splitlines() if ':' in line]
         for key in ('model name', 'Processor'):
             for name, value in records:
-                if name.strip() == key and value.strip() and not value.strip().isdigit():
+                if name.strip() == key and valid_model(value.strip()):
                     return value.strip()
     except OSError:
         pass
@@ -456,8 +459,10 @@ def cpu_model():
             value = subprocess.run(['lscpu', '--json'], capture_output=True, text=True, timeout=2, env={**os.environ, 'LC_ALL':'C'})
             if value.returncode == 0:
                 for field in json.loads(value.stdout).get('lscpu', []):
-                    if field.get('field') == 'Model name:' and field.get('data'):
-                        return field['data'].strip()
+                    if field.get('field') == 'Model name:':
+                        model = (field.get('data') or '').strip()
+                        if valid_model(model):
+                            return model
         except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError):
             pass
     if os.uname().sysname == 'Darwin':
