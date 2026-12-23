@@ -13,11 +13,11 @@ Disable any CCM or OCM service on the old panel before upgrading. The new core r
 The installer checks the panel version, subscription listener and expected core state before completing the upgrade.
 A failed portable restore leaves pending messages, usage and account settings intact.
 Weekly and monthly traffic charts now respect local midnight in half-hour and quarter-hour time zones.
-See [verification results](VERIFICATION.md) for coverage and remaining platform checks.
+See [verification results](VERIFICATION.md) for details of the Linux builds, upgrade checks and test results.
 
 ### Install from the bundled Linux archive
 
-Use the bundled archive for this local build. The one-line launcher fetches the public branch and requires matching published core archives.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.1](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.1). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
