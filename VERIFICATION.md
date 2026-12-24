@@ -50,3 +50,5 @@ Each native archive also passed 182 runtime and integration tests in a separate 
 ## Installer follow-up
 
 An additional test from a private home directory exposed a late Python import during an existing installation. The installer now reads saved inbound ports using a read-only SQLite connection under the database owner's identity. Reinstalling from that directory in the Ubuntu VM succeeded with the original entry settings, running core and unchanged usage counter. A separate regression test verifies that port checks accept connections left in TIME_WAIT after the old process stops and still reject ports with a live listener. The final suite includes 375 Python and 189 Node tests. The [panel release notes](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.1) link the final workflows.
+
+The real core tests allocate distinct ports for the fixtures and private connection monitor. This prevents an intermittent collision when a fixture allocated a port before the core was listening.

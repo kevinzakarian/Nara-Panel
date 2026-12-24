@@ -10,10 +10,10 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def example_state(protocol="vless", tls=None):
+def example_state(protocol="vless", tls=None, *, port=None):
     state = initial_state()
     state["settings"]["server_address"] = "127.0.0.1"
-    state["inbounds"] = [{"id": "in1", "tag": "proxy-in", "type": protocol, "port": free_port(),
+    state["inbounds"] = [{"id": "in1", "tag": "proxy-in", "type": protocol, "port": free_port() if port is None else port,
                            "listen": "127.0.0.1", "enabled": True, "transport": "tcp", "tls_id": tls["id"] if tls else ""}]
     state["clients"] = [{"id": "user1", "name": "Test client", "uuid": str(uuid.uuid4()),
                           "password": secrets.token_urlsafe(24), "token": secrets.token_urlsafe(32),

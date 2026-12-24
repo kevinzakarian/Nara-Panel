@@ -119,7 +119,25 @@ class CoreTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = Store(self.temp.name)
-        self.runtime = Runtime(self.store, CORE, free_port())
+        with socket.socket() as stats_listener:
+            stats_listener.bind(("127.0.0.1", 0))
+            self.runtime = Runtime(self.store, CORE, stats_listener.getsockname()[1])
+        self.fixture_ports = {
+            self.runtime.stats_port, self.runtime.presence_port,
+            self.target.server_port, self.remote_dns.server_port, self.bootstrap_dns.server_address[1],
+        }
+
+    def allocate_port(self):
+        # The private monitor releases its socket before sing-box starts.
+        # Keep that port and other planned listeners out of fixture allocation.
+        while True:
+            port = free_port()
+            if port not in self.fixture_ports:
+                self.fixture_ports.add(port)
+                return port
+
+    def proxy_state(self, protocol, tls):
+        return example_state(protocol, tls, port=self.allocate_port())
 
     def tearDown(self):
         self.runtime.shutdown.set()
@@ -144,7 +162,7 @@ class CoreTests(unittest.TestCase):
         config["route"]["auto_detect_interface"] = False
         if os.environ.get('NARA_TEST_DIAGNOSTICS') == '1':
             config['log']['level'] = 'debug'
-        port = free_port()
+        port = self.allocate_port()
         config["inbounds"][0]["listen_port"] = port
         config["experimental"]["cache_file"]["path"] = str(Path(self.temp.name)/"client-cache.db")
         # Transport tests intentionally exercise proxy traffic even to loopback.
@@ -159,7 +177,7 @@ class CoreTests(unittest.TestCase):
 
     def transfer(self, state, outbound=None):
         if outbound:
-            port = free_port()
+            port = self.allocate_port()
             config = {"log": {"level": "warn"}, "inbounds": [{"type": "mixed", "listen": "127.0.0.1", "listen_port": port}],
                       "outbounds": [outbound], "route": {"final": outbound["tag"]}}
         else:
@@ -207,14 +225,14 @@ class CoreTests(unittest.TestCase):
     def test_complete_vpn_profiles_pass_core_check(self):
         for protocol in ("vless", "vmess", "trojan", "hysteria2", "tuic", "anytls"):
             with self.subTest(protocol=protocol):
-                state = example_state(protocol, self.profile)
+                state = self.proxy_state(protocol, self.profile)
                 path = Path(self.temp.name)/"vpn-check.json"
                 atomic_write(path, json.dumps(client_config(state, state["clients"][0], {})))
                 checked = subprocess.run([CORE, "check", "-c", str(path)], capture_output=True, text=True)
                 self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_hysteria2_salamander_client_hijacks_dns_through_proxy(self):
-        state = example_state("hysteria2", self.profile)
+        state = self.proxy_state("hysteria2", self.profile)
         state["settings"]["block_private"] = False
         state["settings"]["server_address"] = "node.nara.test"
         if os.environ.get('NARA_TEST_DIAGNOSTICS') == '1':
@@ -307,7 +325,7 @@ class CoreTests(unittest.TestCase):
             return answer
 
     def test_client_dns_tracks_server_default_and_rules_without_reimport(self):
-        state = example_state('hysteria2',self.profile)
+        state = self.proxy_state('hysteria2',self.profile)
         state['dns_servers'] = [
             {'id':'a','tag':'a','mode':'native','config':{'type':'udp','tag':'a','server':'127.0.0.1','server_port':self.bootstrap_dns.server_address[1]}},
             {'id':'b','tag':'b','mode':'native','config':{'type':'hosts','tag':'b','predefined':{'second.nara.test':['192.0.2.53'],'policy.nara.test':['192.0.2.54']}}}]
@@ -338,7 +356,7 @@ class CoreTests(unittest.TestCase):
 
     def test_dns_rule_account_and_inbound_metadata_survive_managed_dns_hijack(self):
         from nara.clients import new_client
-        state=example_state('hysteria2',self.profile)
+        state=self.proxy_state('hysteria2',self.profile)
         second=new_client({'name':'Second account','inbound_ids':['in1']})
         state['clients'].append(second)
         names=['account-one.nara.test','account-two.nara.test']
@@ -356,12 +374,12 @@ class CoreTests(unittest.TestCase):
     def test_multiple_inbounds_and_clients_route_through_selected_gateway_and_dns(self):
         from nara import stats
         from nara.clients import new_client
-        gateway_port,gateway_stats=free_port(),free_port()
+        gateway_port,gateway_stats=self.allocate_port(),self.allocate_port()
         gateway=self.start_client({'log':{'level':'warn'},'inbounds':[{'type':'mixed','tag':'gateway','listen':'127.0.0.1','listen_port':gateway_port}],
             'outbounds':[{'type':'direct','tag':'direct'}],'route':{'final':'direct'},
             'experimental':{'v2ray_api':{'listen':'127.0.0.1:'+str(gateway_stats),'stats':{'enabled':True,'inbounds':['gateway']}}}})
-        state=example_state('vless',self.profile);state['settings']['block_private']=False
-        second=copy.deepcopy(state['inbounds'][0]);second.update(id='in2',tag='second-in',port=free_port());state['inbounds'].append(second)
+        state=self.proxy_state('vless',self.profile);state['settings']['block_private']=False
+        second=copy.deepcopy(state['inbounds'][0]);second.update(id='in2',tag='second-in',port=self.allocate_port());state['inbounds'].append(second)
         state['clients'][0]['inbound_ids']=['in1','in2']
         state['clients'] += [new_client({'name':name,'inbound_ids':['in1','in2']}) for name in ('Selected second','Unselected third')]
         selected=['client-'+client['id'] for client in state['clients'][:2]]
@@ -391,7 +409,7 @@ class CoreTests(unittest.TestCase):
 
     def test_traffic_rule_matches_authenticated_account_independently_of_display_name(self):
         from nara.clients import new_client
-        state=example_state('vless',self.profile);state['settings']['block_private']=False
+        state=self.proxy_state('vless',self.profile);state['settings']['block_private']=False
         state['clients'][0]['name']='Renamed account'
         state['clients'].append(new_client({'name':'Other account','inbound_ids':['in1']}))
         state['route_rules']=[{'id':'account-policy','mode':'native','config':{'inbound':['proxy-in'],'auth_user':['client-user1'],'port':[self.target.server_port],'source_ip_cidr':['127.0.0.1/32'],'network':['tcp'],'action':'reject'}}]
@@ -407,9 +425,9 @@ class CoreTests(unittest.TestCase):
 
     def test_quota_removal_keeps_scoped_rules_inert_and_other_inbounds_running(self):
         from nara.clients import new_client
-        state=example_state('vless',self.profile);state['settings']['block_private']=False
+        state=self.proxy_state('vless',self.profile);state['settings']['block_private']=False
         state['clients'][0]['quota_bytes']=1
-        second=copy.deepcopy(state['inbounds'][0]);second.update(id='in2',tag='second-in',port=free_port());state['inbounds'].append(second)
+        second=copy.deepcopy(state['inbounds'][0]);second.update(id='in2',tag='second-in',port=self.allocate_port());state['inbounds'].append(second)
         state['clients'].append(new_client({'name':'Unaffected account','inbound_ids':['in2']}))
         state['route_rules']=[{'id':'policy','mode':'native','config':{'inbound':['proxy-in'],'auth_user':['client-user1'],'domain_suffix':['blocked.example'],'action':'reject'}}]
         state['dns_rules']=[{'id':'dns-policy','mode':'native','config':{'inbound':['proxy-in'],'auth_user':['client-user1'],'domain_suffix':['blocked.example'],'action':'reject'}}]
@@ -423,7 +441,7 @@ class CoreTests(unittest.TestCase):
     def test_managed_dns_bridge_works_for_every_account_protocol(self):
         for protocol in ('vless','vmess','trojan','hysteria2','tuic','anytls'):
             with self.subTest(protocol=protocol):
-                state = example_state(protocol,self.profile)
+                state = self.proxy_state(protocol,self.profile)
                 state['dns_servers'][0].update(server='127.0.0.1',port=self.bootstrap_dns.server_address[1])
                 self.runtime.apply(state)
                 port,config = self.local_client(state,fixture_dns=False)
@@ -437,7 +455,7 @@ class CoreTests(unittest.TestCase):
     def test_authenticated_live_presence_and_private_api_authentication(self):
         from nara import presence
         import grpc
-        state = example_state('vless', self.profile)
+        state = self.proxy_state('vless', self.profile)
         state['settings']['block_private'] = False
         self.runtime.apply(state)
         port, config = self.local_client(state)
@@ -483,14 +501,14 @@ class CoreTests(unittest.TestCase):
             client.terminate();client.wait(timeout=5)
 
     def test_client_modes_change_traffic_path_and_preserve_selection(self):
-        state = example_state('hysteria2',self.profile)
+        state = self.proxy_state('hysteria2',self.profile)
         state['settings']['block_private'] = False
-        state['inbounds'].append({**state['inbounds'][0],'id':'backup','tag':'backup','port':free_port()})
+        state['inbounds'].append({**state['inbounds'][0],'id':'backup','tag':'backup','port':self.allocate_port()})
         state['clients'][0]['inbound_ids'].append('backup')
         self.runtime.apply(state)
         port,config = self.local_client(state)
         config['experimental']['clash_api']['default_mode'] = 'Rule'
-        controller = free_port()
+        controller = self.allocate_port()
         config['experimental']['clash_api']['external_controller'] = '127.0.0.1:'+str(controller)
         client = self.start_client(config)
         def api(method,path,body=None):
@@ -536,7 +554,7 @@ class CoreTests(unittest.TestCase):
     def test_all_protocols_transfer_and_account(self):
         for protocol in ("vless", "vmess", "trojan", "hysteria2", "tuic", "anytls"):
             with self.subTest(protocol=protocol):
-                state = example_state(protocol, self.profile)
+                state = self.proxy_state(protocol, self.profile)
                 state["settings"]["block_private"] = False
                 self.runtime.apply(state)
                 before = self.store.totals().get("user1", {}).get("download", 0)
@@ -573,7 +591,7 @@ class CoreTests(unittest.TestCase):
         from nara.config import initial_state
         for protocol, server, outbound in cases:
             with self.subTest(protocol=protocol, version=server.get("version"), obfs=bool(server.get("obfs"))):
-                port = free_port()
+                port = self.allocate_port()
                 state = initial_state()
                 state["settings"]["block_private"] = False
                 state["tls"] = [self.profile]
@@ -592,7 +610,7 @@ class CoreTests(unittest.TestCase):
     def test_advanced_client_tls_verification_keeps_self_signed_trust(self):
         profile = copy.deepcopy(self.profile)
         profile['insecure'] = True
-        state = example_state('trojan', profile)
+        state = self.proxy_state('trojan', profile)
         state['settings']['block_private'] = False
         state['inbounds'][0]['extra_client_options'] = {'tls': {'insecure': False}}
         exported = client_config(state,state['clients'][0],{})
@@ -624,7 +642,7 @@ class CoreTests(unittest.TestCase):
         from tests.test_native import row
         private, public = warp.keypair(CORE)
         remote_private, remote_public = warp.keypair(CORE)
-        peer_port, proxy_port = free_port(), free_port()
+        peer_port, proxy_port = self.allocate_port(), self.allocate_port()
         peer_config = {"log":{"level":"warn"}, "endpoints":[{
             "type":"wireguard", "tag":"fixture-peer", "system":False, "mtu":1280,
             "address":["10.88.0.2/32"], "private_key":remote_private, "listen_port":peer_port,
@@ -717,7 +735,7 @@ class CoreTests(unittest.TestCase):
         ]
         for protocol, server, client, multiplex in cases:
             with self.subTest(protocol=protocol, options=server):
-                state = example_state(protocol, self.profile)
+                state = self.proxy_state(protocol, self.profile)
                 state["settings"]["block_private"] = False
                 state["inbounds"][0].update(server_options=server, client_options=client, multiplex=multiplex)
                 self.runtime.apply(state)
@@ -732,7 +750,7 @@ class CoreTests(unittest.TestCase):
                                ("http", {"host": ["vpn.example.com"], "method": "POST"}),
                                ("httpupgrade", {"host": "vpn.example.com"}), ("quic", {})):
             with self.subTest(transport=kind):
-                state = example_state("vless", self.profile)
+                state = self.proxy_state("vless", self.profile)
                 state["settings"]["block_private"] = False
                 state["inbounds"][0].update(transport=kind, path="/nara-test", transport_options=settings)
                 self.runtime.apply(state)
@@ -740,7 +758,7 @@ class CoreTests(unittest.TestCase):
                 self.runtime.stop()
 
     def test_dns_cache_rules_and_quic_resolvers_validate(self):
-        state = example_state("vless", self.profile)
+        state = self.proxy_state("vless", self.profile)
         state["settings"]["dns_options"] = {"strategy": "prefer_ipv4", "cache_capacity": 4096, "independent_cache": True, "reverse_mapping": True}
         state["dns_servers"] += [
             {"id": "doq", "tag": "doq", "type": "quic", "server": "1.1.1.1", "port": 853, "server_name": "cloudflare-dns.com"},
@@ -755,14 +773,14 @@ class CoreTests(unittest.TestCase):
         shutil.rmtree(directory)
 
     def test_unassigned_inbound_is_checked_by_core(self):
-        state = example_state("anytls", self.profile)
+        state = self.proxy_state("anytls", self.profile)
         state["clients"] = []
         state["inbounds"][0].update(enabled=False, server_options={"padding_scheme": ["stop=not-a-number"]})
         with self.assertRaisesRegex(ValueError, "Sing-box rejected"):
             self.runtime.prepare(state)
 
     def test_usage_persists_across_restarts_without_double_counting(self):
-        state = example_state("vless", self.profile)
+        state = self.proxy_state("vless", self.profile)
         state["settings"]["block_private"] = False
         state["settings"]["server_address"] = "localhost"
         self.runtime.apply(state)
@@ -776,7 +794,7 @@ class CoreTests(unittest.TestCase):
         self.assertGreater(self.store.totals()["user1"]["download"], before["user1"]["download"])
 
     def test_failed_start_restores_previous_core(self):
-        state = example_state("vless", self.profile)
+        state = self.proxy_state("vless", self.profile)
         self.runtime.apply(state)
         with socket.socket() as occupied:
             occupied.bind(("127.0.0.1", 0))
@@ -789,7 +807,7 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(self.runtime.active, state)
 
     def test_quota_worker_removes_listener(self):
-        state = example_state("vless", self.profile)
+        state = self.proxy_state("vless", self.profile)
         state["settings"]["block_private"] = False
         state["clients"][0]["quota_bytes"] = 1000
         self.runtime.apply(state)
@@ -813,7 +831,7 @@ class CoreTests(unittest.TestCase):
 
     def test_expiry_worker_removes_listener(self):
         import datetime as dt
-        state = example_state("vless", self.profile)
+        state = self.proxy_state("vless", self.profile)
         state["clients"][0]["expires_at"] = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=3)).isoformat()
         self.runtime.apply(state)
         self.store.set("autostart", False)
