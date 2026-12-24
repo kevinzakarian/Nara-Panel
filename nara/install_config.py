@@ -33,7 +33,11 @@ def panel_port(value):
 def port_available(port):
     try:
         with socket.socket() as sock:
+            # Match HTTPServer so recently closed connections in TIME_WAIT
+            # do not prevent an immediate upgrade on the same ports.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(("0.0.0.0", port))
+            sock.listen(1)
     except OSError:
         return False
     return True

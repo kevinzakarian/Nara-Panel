@@ -1,11 +1,25 @@
 import re
+import socket
 import tempfile
 import unittest
 from pathlib import Path
-from nara.install_config import ask_configuration, normalize_web_path, random_web_path, read_env
+from nara.install_config import ask_configuration, normalize_web_path, port_available, random_web_path, read_env
 
 
 class InstallConfigTests(unittest.TestCase):
+    def test_immediate_restart_distinguishes_live_listener_from_closed_connections(self):
+        with socket.socket() as server:
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(('0.0.0.0', 0))
+            server.listen(1)
+            port = server.getsockname()[1]
+            self.assertFalse(port_available(port))
+            with socket.create_connection(('127.0.0.1', port), timeout=2) as client:
+                connection, _ = server.accept()
+                connection.close()
+                self.assertEqual(client.recv(1), b'')
+        self.assertTrue(port_available(port))
+
     def test_enter_defaults_to_eight_mixed_case_letters_and_port_10000(self):
         answers = iter(["", "", "SubPath", "10001"])
         result = ask_configuration(lambda _: next(answers), available=lambda p: True)
