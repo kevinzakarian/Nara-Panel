@@ -3,6 +3,62 @@
  // English is the source language. Localize text nodes without replacing
  // controls, editing submitted values, or reloading an in-progress form.
  const fa=new Map(`
+Servers|سرورها
+WireGuard & WARP|وایرگارد و وارپ
+Network tools|ابزارهای شبکه
+Check connectivity from the server or through a destination.|اتصال را از سرور یا از مسیر یک مقصد بررسی کنید.
+Tunnel health, usage and routing dependencies.|سلامت تونل‌ها، میزان مصرف و قوانین مسیریابی مرتبط
+Monitor servers, move clients and manage subscriptions.|پایش سرورها، انتقال کاربران و مدیریت اشتراک‌ها
+Run test|اجرای تست
+Server network|شبکهٔ سرور
+Server or destination|سرور یا مقصد
+Via destination|از مسیر مقصد
+Server only|فقط سرور
+Test path|مسیر تست
+DNS lookup|جست‌وجوی DNS
+DNS leak check|بررسی نشتی DNS
+Public IP & GeoIP|آی‌پی عمومی و موقعیت جغرافیایی
+Speed test|تست سرعت
+HTTPS test|تست HTTPS
+TCP test|تست TCP
+Public hostname or IPv4|دامنه یا IPv4 عمومی
+Path MTU|حداکثر اندازهٔ بسته در مسیر
+Ping|پینگ
+Traceroute|ردیابی مسیر
+Test providers can see the exit IP and requested name.|ارائه‌دهندهٔ تست می‌تواند آی‌پی خروجی و نام درخواستی را ببیند.
+Import profiles|ورود گروهی فایل‌ها
+Import WireGuard profiles|ورود گروهی فایل‌های وایرگارد
+Review profiles|مرور فایل‌ها
+Review up to 20 .conf files before applying together.|حداکثر ۲۰ فایل ‎.conf را پیش از اعمال گروهی مرور کنید.
+Export WireGuard|خروجی وایرگارد
+Export .conf|دریافت ‎.conf
+Peers|همتاها
+Routing dependencies|وابستگی‌های مسیریابی
+Counters show traffic routed directly to each tag since core start. A probe checks connectivity, not the peer handshake. Enable history in Operations.|شمارنده‌ها ترافیک مستقیم هر تگ را از زمان اجرای هسته نشان می‌دهند. تست، دسترسی به مقصد را بررسی می‌کند و وضعیت دست‌دهی همتا را مشخص نمی‌کند. تاریخچه در بخش عملیات فعال می‌شود.
+Add server|افزودن سرور
+Server name|نام سرور
+Panel URL|نشانی پنل
+Refresh status|به‌روزرسانی وضعیت
+Running|در حال اجرا
+Unreachable|خارج از دسترس
+Move client|انتقال کاربر
+Rolling update|به‌روزرسانی مرحله‌ای
+Cancel remaining|لغو ادامهٔ به‌روزرسانی
+Published panel version|نسخهٔ منتشرشدهٔ پنل
+Multi-server subscription|اشتراک چندسروری
+Multi-server subscriptions|اشتراک‌های چندسروری
+Selection policy|روش انتخاب سرور
+Lowest CPU, then client count|کمترین مصرف پردازنده و سپس تعداد کاربران
+Random default per download|انتخاب تصادفی در هر بار دریافت
+Manual selection|انتخاب دستی
+Lowest latency (URLTest)|کمترین تأخیر (URLTest)
+Replace key|تعویض کلید
+Remove server|حذف سرور
+Private subscription|اشتراک خصوصی
+Last seen|آخرین دسترسی
+Poll time|زمان بررسی
+Register a server with its HTTPS panel URL and a scoped API key.|سرور را با نشانی HTTPS پنل و کلید API با دسترسی مشخص اضافه کنید.
+Checked every five minutes. Totals include reachable servers. Missing samples indicate an unreachable server or stopped core.|وضعیت هر پنج دقیقه بررسی می‌شود. مجموع آمار مربوط به سرورهای در دسترس است. نمونهٔ ناموفق نشانهٔ عدم دسترسی یا توقف هسته است.
 Administrators|مدیران
 Add administrator|افزودن مدیر
 Edit administrator|ویرایش مدیر

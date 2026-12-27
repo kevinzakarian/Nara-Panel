@@ -1,2 +1,2 @@
 """NARA server panel."""
-__version__ = "1.14.11.5"
+__version__ = "1.14.11.6"

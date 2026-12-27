@@ -1,4 +1,8 @@
-# NARA Panel 1.14.11.5 verification
+# NARA Panel 1.14.11.6 verification
+
+The Linux suite covers network test limits, tagged HTTPS and DNS requests, WireGuard import and export, tunnel accounting, multi-server transfer over isolated TLS connections, profile validation with Sing-box, link revocation, load selection, monitoring transitions and staged update behavior. Rolling update tests simulate node responses. Browser tests use jsdom. No production servers are updated by these checks.
+
+## Previous release 1.14.11.5
 
 The Linux suite exercises role boundaries, isolated sessions, CSRF, password rotation, immediate revocation, draft replay, stable IDs, denied actions, stale revisions and browser-based review. Real-core tests cover a rejected batch preserving the working process, one launch for combined network changes, and different restart decisions for active and unused TLS certificates. The browser tests use jsdom.
 

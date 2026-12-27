@@ -13,6 +13,7 @@ from .config import require
 
 INBOUND = "__nara_probe"
 HOST = "ipinfo.io"
+TOOL_HOSTS = [HOST,"speed.cloudflare.com","cloudflare-dns.com","www.gstatic.com"]
 
 
 def username(tag):
@@ -30,7 +31,7 @@ def configure(config, port, secret):
             continue
         name = username(tag)
         users.append({"username": name, "password": secret})
-        rules.append({"inbound": INBOUND, "auth_user": name, "domain": HOST, "port": 443,
+        rules.append({"inbound": INBOUND, "auth_user": name, "domain": TOOL_HOSTS, "port": 443,
                       "network": "tcp", "action": "route", "outbound": tag})
     rules.append({"inbound": INBOUND, "action": "reject"})
     config["inbounds"].append({"type": "http", "tag": INBOUND, "listen": "127.0.0.1",
@@ -61,6 +62,10 @@ def measure(port, secret, tag, timeout):
                 match = re.match(pattern, str(data.get(field, "")))
                 if match:
                     result[key] = match.group()
+                    if field=="org":
+                        provider=data[field][match.end():].strip()
+                        if provider and len(provider)<=100 and provider.isprintable():
+                            result["provider"]=provider
     except (TimeoutError, socket.timeout):
         result["error"] = "Connection timed out"
     except ssl.SSLError:

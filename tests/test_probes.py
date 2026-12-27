@@ -16,7 +16,7 @@ class ProbeTests(unittest.TestCase):
         for user, rule, tag in zip(listener["users"], config["route"]["rules"], ["direct","vpn"]):
             self.assertEqual(user["username"], probes.username(tag))
             self.assertEqual(user["password"], "fixture")
-            self.assertEqual(rule, dict(inbound=listener["tag"], auth_user=user["username"], domain="ipinfo.io",
+            self.assertEqual(rule, dict(inbound=listener["tag"], auth_user=user["username"], domain=["ipinfo.io","speed.cloudflare.com","cloudflare-dns.com","www.gstatic.com"],
                                         port=443, network="tcp", action="route", outbound=tag))
         self.assertEqual(config["route"]["rules"][-2], {"inbound": listener["tag"], "action":"reject"})
         with self.assertRaises(ValueError):
@@ -30,6 +30,7 @@ class ProbeTests(unittest.TestCase):
         response.read.return_value = b'{"ip":"2001:db8::1","country":"GB","org":"AS42 Example","city":"hidden"}'
         result = probes.measure(43210, "fixture", "wg", 5)
         self.assertEqual([result[k] for k in ("ip","country","asn")], ["2001:db8::1","GB","AS42"])
+        self.assertEqual(result["provider"],"Example")
         self.assertNotIn("hidden", str(result))
         self.assertIn("latency_ms", result)
         response.read.return_value = b'{"ip":"invalid"}'

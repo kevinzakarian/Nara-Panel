@@ -249,3 +249,13 @@ html[dir=rtl] .pagination{direction:ltr}
 #delegate .inline-buttons{flex-wrap:wrap}
 #delegate .detail-stats{margin:24px 0}
 #delegate .card-header{flex-wrap:wrap;gap:12px}
+.network-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px;align-items:stretch}
+.network-grid.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}
+.network-grid .card{margin:0;min-width:0;overflow-wrap:anywhere}
+.network-grid .card-body>h2{margin:14px 0 6px}
+.network-grid .inline-buttons,.network-grid .card-header{flex-wrap:wrap;gap:8px}
+.network-grid p{margin:5px 0 15px}
+.network-output{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.7 monospace;max-height:45vh;overflow:auto}
+.network-samples{display:block;width:min(100%,340px);height:42px;fill:#16a383;margin:10px 0}
+.network-samples .miss{fill:#dc614b}
+.network-grid .detail-stats>div,#fleet-view .detail-stats>div{min-width:0;overflow-wrap:anywhere}

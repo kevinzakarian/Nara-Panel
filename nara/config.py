@@ -413,6 +413,9 @@ def build_config(state, totals, cert_dir, stats_port=10085, check_all=False):
         if state.get(key):
             config[key] = [native.record(r) for r in state[key]
                            if (check_all or r.get("enabled", True)) and not native.retired_service(key, r)]
+    tunnels = [row["tag"] for row in config.get("endpoints",[]) if row.get("type")=="wireguard" and row.get("tag")]
+    if tunnels:
+        config["experimental"]["v2ray_api"]["stats"]["outbounds"] = tunnels
     native.validate_references(config, {row.get("tag", "") for row in state["inbounds"]+state.get("endpoints", [])})
     return config
 
@@ -458,6 +461,10 @@ def client_config(state, c, totals):
                 effective_tls.setdefault("certificate", [profile["certificate"]])
         outbounds.append(obj)
     require(bool(outbounds), "No enabled inbound is assigned to this client")
+    return subscription_profile(outbounds,c["id"])
+
+
+def subscription_profile(outbounds,client_id):
     tags = [o["tag"] for o in outbounds]
     # Inbound names become outbound tags. Allocate managed tags without colliding
     # with user-defined names such as "proxy".
@@ -503,5 +510,5 @@ def client_config(state, c, totals):
         # Native app controls use these mode names and the TUN HTTP proxy fields;
         # no external REST controller or additional listening port is exported.
         "experimental": {"clash_api": {"default_mode": "Rule"},
-                         "cache_file": {"enabled": True, "cache_id": "nara-" + c["id"]}},
+                         "cache_file": {"enabled": True, "cache_id": "nara-" + client_id}},
     }

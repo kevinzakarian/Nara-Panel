@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import __version__, options
 from .config import COLLECTIONS, build_config, client_config, eligible, host, normalize_dns_record, require, validate
 from . import native, warp, security, clients, notifications, accounts, api_keys, rest, traffic, portable, client_links, migration, destination_import, client_portal, client_delivery
-from . import core_update, probes, plans, subscriptions, operations, history, team
+from . import core_update, probes, plans, subscriptions, operations, history, team, fleet, diagnostics
 from .updates import UpdateChecker
 from .runtime import Metrics, atomic_write
 from .store import password_matches
@@ -96,6 +96,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
     login_attempts = {}
     throttle_lock = threading.Lock()
     updates = UpdateChecker(store)
+    tool_times = []
     probe_slots = threading.BoundedSemaphore(4)
     warp_lock = threading.Lock()
     account_lock = threading.RLock()
@@ -263,6 +264,14 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                     result['telegram_connected']=bool(client_delivery.binding(store,client))
                     return self.send(200,result)
                 return self.send(404,{'error':'Not found'})
+            if role == "subscription" and re.fullmatch(r"/fleet/[A-Za-z0-9_-]{43}",path):
+                if not self.portal_allowed():
+                    return self.send(429,{"error":"Retry later"})
+                try:
+                    result=fleet.subscription(store,path.split("/")[-1])
+                except (KeyError,ValueError,TypeError):
+                    return self.send(404,{"error":"Subscription unavailable"})
+                return self.send(200,result,headers={"Profile-Update-Interval":"6"})
             if role == "subscription" and path.startswith("/") and path.count("/") == 1 and len(path) > 1:
                 token = path[1:]
                 if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
@@ -294,6 +303,17 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 session = self.auth()
                 if not session:
                     return
+                if path == "/api/tunnels":
+                    with runtime.lock:
+                        counters=runtime.baseline if runtime.running else {}
+                        rows={r["config"]["tag"]:{k:counters.get("outbound>>>"+r["config"]["tag"]+">>>traffic>>>"+d)
+                              for k,d in (("upload","uplink"),("download","downlink"))}
+                              for r in (runtime.active or {}).get("endpoints",[]) if r.get("enabled",True)
+                              and r["config"].get("type")=="wireguard" and r["config"].get("tag")}
+                        result={"rows":rows,"health":store.get("health",{}).get("rows",{}),"running":runtime.running}
+                    return self.send(200,result)
+                if path == "/api/fleet":
+                    return self.send(200,fleet.overview(store))
                 if path == "/api/team":
                     return self.send(200, {"members":[team.public(r) for r in team.members(store)]})
                 if path == "/api/overview":
@@ -370,7 +390,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             assets["/dns-presets.js"] = "dns-presets.js"
             assets["/routing.js"] = "routing.js"
             assets["/dns-rules.js"] = "dns-rules.js"
-            for script in ("account.js", "integrations.js", "clients.js", "insights.js", "transfer.js", "operations.js", "workspace.js", "language.js"):
+            for script in ("account.js", "integrations.js", "clients.js", "insights.js", "transfer.js", "operations.js", "workspace.js", "network-tools.js", "fleet.js", "language.js"):
                 assets["/" + script] = script
             if path in assets:
                 file = web_dir / assets[path]
@@ -459,6 +479,45 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             if not session:
                 return
             data = self.json_body()
+            if path == "/api/network-test":
+                with throttle_lock:
+                    now=time.monotonic()
+                    tool_times[:]=[t for t in tool_times if now-t<60]
+                    require(len(tool_times)<20,"Network tests limited to 20 per minute")
+                    tool_times.append(now)
+                require(probe_slots.acquire(False), "Destination tests busy. Retry shortly.")
+                try:
+                    result=diagnostics.run(runtime,data)
+                finally:
+                    probe_slots.release()
+                return self.send(200,result)
+            if path == "/api/wireguard/export":
+                with account_lock:
+                    accounts.verify(store,store.get("admin"),data,self.cookie_token())
+                model=store.get("state")
+                require(model["revision"]==data.get("revision"),"Refresh before exporting")
+                row=next((r for r in model["endpoints"] if r["id"]==data.get("id")),None)
+                require(row and row["config"]["type"]=="wireguard","Choose a WireGuard endpoint")
+                store.audit("Private WireGuard configuration exported")
+                return self.send(200,{"content":diagnostics.wireguard(row["config"])})
+            if path == "/api/fleet":
+                action=data.get("action")
+                if action not in ("refresh","catalog"):
+                    with account_lock:
+                        accounts.verify(store,store.get("admin"),data,self.cookie_token())
+                require(store.fleet_lock.acquire(False),"Fleet busy. Retry shortly.")
+                try:
+                    if action=="link":
+                        base=client_links.subscription_base(store.get("state"),access,
+                             ("https" if secure_cookie else "http")+"://"+self.headers.get("Host","")+"/")
+                    result=fleet.action(store,data)
+                    if action=="link":
+                        result={"url":base.rstrip("/")+"/fleet/"+result["token"]}
+                    if action not in ("refresh","catalog"):
+                        store.audit("Fleet operation · "+action)
+                finally:
+                    store.fleet_lock.release()
+                return self.send(200,result)
             if path in ("/api/team", "/api/team/password"):
                 with account_lock:
                     require(store.session(self.cookie_token()), "Sign in again")
@@ -700,6 +759,14 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 # Stable IDs let later draft rules reference a newly added destination.
                 ident = uuid.uuid5(uuid.NAMESPACE_OID, self.cookie_token()+nonce+str(index)).hex
                 self.mutate("/api/"+item["action"], {**args,"revision":state["revision"]}, state, ident)
+            if data.get("wireguard_import"):
+                require(all(item["action"]=="save" and item["data"].get("collection")=="endpoints" and
+                            item["data"]["record"]["config"]["type"]=="wireguard" for item in changes),"Invalid import")
+                existing={r["config"].get("private_key") for r in before["endpoints"]}
+                for row in state["endpoints"][len(before["endpoints"]):]:
+                    key=row["config"].get("private_key")
+                    require(key and key not in existing,"Duplicate WireGuard private key. Review the selected profiles.")
+                    existing.add(key)
             validate(state)
             if data["preview"]:
                 summary = list(history.diff(before, state))
@@ -921,6 +988,7 @@ def serve(store, runtime, bind="127.0.0.1", port=10000, secure_cookie=False, web
     server.daemon_threads = subscription.daemon_threads = True
     threading.Thread(target=subscription.serve_forever, kwargs={"poll_interval": .5}, daemon=True).start()
     threading.Thread(target=runtime.worker, daemon=True).start()
+    threading.Thread(target=fleet.worker,args=(store,runtime),daemon=True).start()
     for job in ("backup","monitor"):
         threading.Thread(target=operations.worker, args=(store,runtime,job), daemon=True).start()
     notifier = notifications.Worker(store, runtime)

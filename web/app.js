@@ -3,6 +3,9 @@ const $ = (q, root = document) => root.querySelector(q);
 const $$ = (q, root = document) => [...root.querySelectorAll(q)];
 const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths = {
+ fleet:'M3 3h18v7H3zM3 14h18v7H3zM6 6h2M6 17h2',
+ tools:'M2 12h4l3-8 5 16 3-8h5',
+ tunnels:'M12 2l9 4v6q0 6-9 10-9-4-9-10V6zM8 12l3 3 5-6',
  operations:'M2 12h5l4-9 4 18 3-9h4',
  email:'M3 5h18v14H3z M3 5l9 7 9-7',account:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2',notifications:'M18 8a6 6 0 0 0-12 0c0 8-3 8-3 8h18s-3 0-3-8 M10 20h4',api:'m8 5-6 7 6 7 M16 5l6 7-6 7 M14 3l-4 18',about:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 11v6 M12 7h.01',
  dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -32,8 +35,8 @@ const paths = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name] || paths.code}"/></svg>`;
 const btn = (text, action, symbol = 'plus', cls = '', attrs = '') => `<button type="button" class="btn ${cls}" data-action="${action}" ${attrs}>${icon(symbol)}${text}</button>`;
 const rowBtn = (title, action, symbol, id, collection='') => `<button title="${e(title)}" aria-label="${e(title)}" data-action="${action}" data-id="${e(id)}" data-collection="${collection}">${icon(symbol)}</button>`;
-const titles = {dashboard:'Overview',inbounds:'Inbounds',tls:'TLS certificates',dns:'DNS',clients:'Clients',routing:'Routing',destinations:'Destinations',core:'Core features',operations:'Operations',settings:'Settings',notifications:'Notifications',email:'Email',api:'API access',account:'Administrator',about:'About'};
-const descriptions = {operations:'Scheduled backups, destination health and configuration changes.',email:'SMTP delivery and service email templates.',dashboard:'An overview of your server and services, at a glance.',inbounds:'Configure and manage the entry points to your server.',tls:'Secure every connection with the right certificate.',dns:'Manage resolvers, DNS rules, and rule sets in one place.',clients:'Your clients, their traffic, and their access.',routing:'Control how server traffic matches and leaves.',destinations:'Manage outbound connections, groups and endpoints used by your rules.',core:'Endpoints, services, certificates and the remaining core features.',settings:'Server preferences and service controls.',account:'Your profile, sign-in details and two-factor authentication.',notifications:'Useful updates from your server, delivered to Telegram.',api:'Connect scripts and other apps to your panel.',about:'Versions, project information and help.'};
+const titles = {dashboard:'Overview',inbounds:'Inbounds',tls:'TLS certificates',dns:'DNS',clients:'Clients',routing:'Routing',destinations:'Destinations',tunnels:'WireGuard & WARP',tools:'Network tools',fleet:'Servers',core:'Core features',operations:'Operations',settings:'Settings',notifications:'Notifications',email:'Email',api:'API access',account:'Administrator',about:'About'};
+const descriptions = {tools:'Check connectivity from the server or through a destination.',tunnels:'Tunnel health, usage and routing dependencies.',fleet:'Monitor servers, move clients and manage subscriptions.',operations:'Scheduled backups, destination health and configuration changes.',email:'SMTP delivery and service email templates.',dashboard:'An overview of your server and services, at a glance.',inbounds:'Configure and manage the entry points to your server.',tls:'Secure every connection with the right certificate.',dns:'Manage resolvers, DNS rules, and rule sets in one place.',clients:'Your clients, their traffic, and their access.',routing:'Control how server traffic matches and leaves.',destinations:'Manage outbound connections, groups and endpoints used by your rules.',core:'Endpoints, services, certificates and the remaining core features.',settings:'Server preferences and service controls.',account:'Your profile, sign-in details and two-factor authentication.',notifications:'Useful updates from your server, delivered to Telegram.',api:'Connect scripts and other apps to your panel.',about:'Versions, project information and help.'};
 let optionSchema,coreCatalog,batchDraft=null,delegateSession=null;
 let accessSettings={sub_path:'/subscriptions',subscription_port:10001,subscription_scheme:'http',managed:false},accessChangePending=false;
 let routingTab='route_rules',coreTab='endpoints';
@@ -98,6 +101,7 @@ function toast(message, error=false) {
  if(batchDraft&&!error&&/saved|applied|deleted|removed/i.test(message))message='Added to draft. Review before applying.';
  const node=document.createElement('div');node.className='toast'+(error?' error':'');node.textContent=message;$('#toasts').append(node);setTimeout(()=>node.remove(),6500); }
 function showLogin() {
+ if(typeof clearNetworkViews==='function')clearNetworkViews();
  batchDraft=delegateSession=null;
  if($('#delegate')){$('#delegate').hidden=true;$('#delegate').replaceChildren();}
  $('#content')?.replaceChildren();
@@ -129,6 +133,8 @@ async function load(silent=false) {
   if(!silent)render();
   else{
    renderNav();
+   if(page==='fleet'&&typeof fleetView!=='undefined'&&fleetView&&(['waiting','queued'].includes(fleetView.rollout.phase)||Date.now()-fleetView.loadedAt>30000))void loadFleet();
+   if(page==='tunnels'&&$('#tunnel-list')&&!$('#tunnel-list').contains(document.activeElement)&&Date.now()-Number($('#tunnel-list').dataset.loaded||0)>30000)void loadTunnels();
    if(page==='dashboard')refreshDashboard();
    else if(page==='clients')refreshClientConnections();
   }
@@ -162,9 +168,11 @@ function render() {
  if(page==='core'&&state.settings.core_features_enabled===false)page='settings';
  if(page!=='settings'&&typeof NaraTheme!=='undefined')NaraTheme.apply(state.settings);
  $('#content').dataset.page=page;renderNav();$('#crumb').textContent=titles[page];document.title=titles[page]+' · NARA';
- $('#content').innerHTML=({dashboard:renderDashboard,inbounds:renderInbounds,tls:renderTLS,dns:renderDNS,routing:renderRouting,destinations:renderDestinations,core:renderCore,clients:renderClients,settings:renderSettings,operations:()=>renderOperations(),account:renderAccount,notifications:renderNotifications,email:renderEmail,api:renderAPI,about:renderAbout}[page])();
+ $('#content').innerHTML=({tools:()=>renderTools(),tunnels:()=>renderTunnels(),fleet:()=>renderFleet(),dashboard:renderDashboard,inbounds:renderInbounds,tls:renderTLS,dns:renderDNS,routing:renderRouting,destinations:renderDestinations,core:renderCore,clients:renderClients,settings:renderSettings,operations:()=>renderOperations(),account:renderAccount,notifications:renderNotifications,email:renderEmail,api:renderAPI,about:renderAbout}[page])();
  if(typeof batchBar==='function')batchBar();
  if(page==='operations')loadOperations();
+ if(page==='tunnels')loadTunnels();
+ if(page==='fleet')loadFleet();
  if(typeof enhanceLists==='function')enhanceLists(page);
 
 }
@@ -785,6 +793,8 @@ async function details(id) {
 function confirmAction(title,text,run,label='Confirm') {openModal(title,'',`<p class="confirm-text">${e(text)}</p>`,run,label);}
 async function handle(action,target) {
  const id=target.dataset.id,collection=target.dataset.collection;
+ if(action.startsWith('net-'))return handleNetwork(action,target);
+ if(action.startsWith('fleet-'))return handleFleet(action,target);
  if(action.startsWith('batch-'))return handleBatch(action);
  if(action.startsWith('delegate-'))return handleDelegate(action);
  if(action==='team-list')return teamList();

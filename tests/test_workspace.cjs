@@ -74,3 +74,68 @@ test('owner can edit delegated permissions with separate reauthentication',async
   assert.equal(calls[1].body.id,'m');
  }finally{w.close()}
 });
+test('fleet hides credentials, encodes untrusted node names and verifies updates',async()=>{
+ const {w,d,app,calls}=setup();
+ const nodes=[{name:'<img src=x>',id:'a',url:'https://one.example',status:{online:true,clients:3,usage:20,running:true,history:[45,null]}}];
+ w.respond=()=>({nodes,links:[],rollout:{}});
+ try{
+  w.location.hash='fleet';app.render();
+  await new Promise(done=>setTimeout(done,5));
+  assert.equal(d.querySelector('#fleet-view img'),null);
+  assert.match(d.querySelector('#fleet-view').textContent,/<img src=x>/);
+  assert.equal(d.querySelectorAll('#fleet-view rect').length,2);
+  await app.handle('fleet-update',{dataset:{}});
+  const form=d.querySelector('#modal-form');
+  form.elements.version.value='1.14.11.6';
+  form.elements.node.checked=true;form.elements.current.value='owner';
+  await app.submit();
+  assert.deepEqual(calls[1].body.nodes,['a']);
+  assert.equal(calls[1].body.current,'owner');
+  assert.equal(calls[1].body.action,'update');
+ }finally{w.close()}
+});
+test('network tools use a tagged path and preserve test results',async()=>{
+ const {w,d,app,calls}=setup();
+ w.respond=()=>({answers:['192.0.2.5']});
+ try{
+  w.location.hash='tools';app.model().outbounds=[{config:{tag:'vpn'}}];app.render();
+  assert.equal(d.querySelectorAll('[data-action=net-test]').length,9);
+  await app.handle('net-test',{dataset:{id:'dns'}});
+  const form=d.querySelector('#modal-form');
+  form.elements.path.value='tag:vpn';
+  assert.equal(await app.submit(),false);
+  assert.equal(calls[0].body.tag,'vpn');
+  assert.equal(calls[0].body.system,false);
+  assert.match(d.querySelector('.network-output').textContent,/192.0.2.5/);
+ }finally{w.close()}
+});
+test('tunnel dashboard resolves groups, rules and direct counters',async()=>{
+ const {w,d,app}=setup();
+ w.respond=()=>({rows:{wg:{upload:45,download:60}},health:{wg:{ip:'192.0.2.2',status:'up',samples:[4,6]}},running:true});
+ try{
+  w.location.hash='tunnels';
+  Object.assign(app.model(),{endpoints:[{id:'w',provider:'cloudflare-warp',config:{tag:'wg',type:'wireguard'}}],
+   outbounds:[{config:{tag:'group',outbounds:['wg']}}],route_rules:[{config:{inbound:['office'],outbound:'group'}}]});
+  app.render();
+  await new Promise(done=>setTimeout(done,5));
+  const text=d.querySelector('#tunnel-list').textContent;
+  for(const term of ['Cloudflare WARP','192.0.2.2','group','office','45 B','60 B'])assert.ok(text.includes(term),text);
+ }finally{w.close()}
+});
+test('WireGuard multi-file import previews and applies once after review',async()=>{
+ const {w,d,app,calls}=setup();
+ w.respond=()=>({core:{running:true},...app.model()});
+ try{
+  await app.handle('net-import',{dataset:{}});
+  const files=[1,2].map(i=>({name:'Office '+i+'.conf',size:300,text:async()=>
+   '[Interface]\nPrivateKey = '+Buffer.alloc(32,i).toString('base64')+'\nAddress = 10.1.0.'+i+'/32\n[Peer]\nPublicKey = '+Buffer.alloc(32,4).toString('base64')+'\nAllowedIPs = 0.0.0.0/0\nEndpoint = 192.0.2.5:51820'}));
+  Object.defineProperty(d.querySelector('[name=profiles]'),'files',{value:files});
+  await app.submit();
+  assert.equal(calls[0].body.preview,true);
+  assert.equal(calls[0].body.changes.length,2);
+  assert.match(d.querySelector('dialog').textContent,/office-2/);
+  await app.submit();
+  assert.equal(calls[1].body.preview,false);
+  assert.equal(calls[1].body.nonce,calls[0].body.nonce);
+ }finally{w.close()}
+});

@@ -4,7 +4,34 @@ An independent web panel with English and Persian controls for running **Sing-bo
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
-## NARA 1.14.11.5 · Sing-box 1.14.11
+## NARA 1.14.11.6 · Network tools, WireGuard and multiple servers
+
+These pages are available to the panel owner. See the [Persian setup guide](INSTALL.fa.md) for enrollment and transfer instructions.
+
+### Network tools
+
+Select a tagged destination (including groups or endpoints) for ipinfo.io exit metadata, [Cloudflare DNS over HTTPS](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/), the gstatic.com HTTPS check or a [Cloudflare transfer sample](https://github.com/cloudflare/speedtest) of 1 MB down and 250 KB up. Providers see the exit address and DNS query if applicable. Samples include setup time. The private authenticated listener permits HTTPS only to the four test hosts.
+
+The server path supports ping, one TCP port, HTTPS HEAD without following redirects, traceroute and an IPv4 MTU estimate up to 1500 bytes for public targets. The resolver observation uses Google's TXT service via the system resolver. Its answer cannot establish device-level DNS privacy. Allow 20 tool requests per minute. Existing Debian/Ubuntu installations need `iputils-ping traceroute dnsutils`. Containers may restrict ICMP.
+
+### WireGuard & WARP
+
+Import up to 20 .conf files as one reviewed batch (1 MiB request maximum). Duplicate private keys are rejected. The single-file editor remains available for individual changes. Check IP, country, latency, routes, groups, DNS references, peers, MTU and current core counters. Only traffic attributed to the endpoint tag appears. These are neither per-peer counters nor handshake data. Enable monitoring in Operations for periodic history. Export requires owner verification and includes private keys. WARP reserved bytes and other nonstandard options require a full panel backup.
+
+### Servers
+
+Register up to 16 trusted public HTTPS panel URLs, including their panel paths. Enrollment uses existing NARA v1 APIs. No agent or additional port is required. Enroll the controller's public panel URL as a node if it hosts accounts too. Use separate expiring keys with the narrowest permissions. Keys are held in the controller's private SQLite database and excluded from portable snapshots. Protect complete backups. Remove obsolete keys on the remote node as well.
+
+| Operation | Required key permissions | Behavior |
+| --- | --- | --- |
+| Inventory and monitoring | read | Five-minute checks, 24 samples, CPU, aggregate traffic, version, client count, core status and existing resource alert/recovery notifications. |
+| Move client | read, clients:write on both | Stage disabled, disable source, then activate destination with remaining bytes and applicable expiry. Issue a new link. A failed transfer can leave a disabled account. Check both sides before retrying. Recurring reset accounts require manual handling. |
+| Multi-server JSON | read, secrets:read | Choose the same person's accounts on 2–8 trusted nodes. Each contributes its first eligible managed outbound and keeps its own quota. Only the link digest is stored. Revoke links separately from credentials already downloaded. |
+| Rolling panel update | read, panel:manage | Requires managed Linux nodes. Back up first. Each node must report the requested version and running core before the next begins. A failed request or 15-minute deadline halts the queue. Cancelling stops future submissions. |
+
+Use HTTPS for the subscription service. Treat a combined link as a credential. Manual, lowest observed CPU (client count breaks ties), randomized initial selection and client-side URLTest policies distribute default choices at profile refresh or select by latency. An application may retain its cached selection. Established streams stay on their current path. Unavailable profiles are skipped. When none are available the link returns an error.
+
+## Sing-box 1.14.11 and earlier panel features
 
 This revision targets [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11).
 ### Batch editing and administrator access
@@ -44,13 +71,13 @@ See [verification results](VERIFICATION.md) for details of the Linux builds, upg
 
 ### Install from the bundled Linux archive
 
-Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.5](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.5). The one-line launcher follows the public branch and may install a later version.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.6](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.6). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
 ```sh
-sha256sum -c nara-panel_1.14.11.5_linux.tar.gz.sha256
-tar -xzf nara-panel_1.14.11.5_linux.tar.gz
+sha256sum -c nara-panel_1.14.11.6_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.6_linux.tar.gz
 cd nara-panel
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata

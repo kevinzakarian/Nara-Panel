@@ -24,6 +24,8 @@ class Store:
     def __init__(self, directory):
         self.notification_wakeup = threading.Event()
         self.client_delivery_wakeup = threading.Event()
+        self.fleet_lock = threading.Lock()
+        self.fleet_downloads = threading.BoundedSemaphore(3)
         self.backup_lock = threading.Lock()
         self._workspace_lock = threading.Lock()
         self._workspace_operations = 0
