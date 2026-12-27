@@ -210,3 +210,35 @@ dialog.verification-dialog{width:min(520px,calc(100vw - 32px));max-width:520px}.
 .probe-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 0;overflow-wrap:anywhere}
 .probe-row output{font-variant-numeric:tabular-nums}
 .route-destination .row-actions,.route-rule-controls .row-actions{flex-wrap:wrap}
+.list-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:16px 22px}
+.list-tools input{flex:1;min-width:130px}
+.list-tools select{width:auto;max-width:100%}
+.list-tools output{font-size:13px;font-variant-numeric:tabular-nums}
+.sort-column{border:0;color:inherit;background:none;font:inherit;cursor:pointer;padding:0}
+.sort-column:after{content:" ↕";opacity:.6}
+[aria-sort=ascending] .sort-column:after{content:" ↑"}
+[aria-sort=descending] .sort-column:after{content:" ↓"}
+.ops-change{padding:14px 4px;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.ops-change summary{cursor:pointer;font-weight:600}
+.ops-change>div{padding:10px 18px}
+.ops-change p{margin:4px 0;font-size:14px}
+.ops-samples{display:flex;align-items:center;gap:2px;margin-top:6px}
+.ops-samples i{width:4px;height:12px;border-radius:3px;background:#218b6f}
+.ops-samples .miss{background:#ce5548}
+#ops-panel .detail-stats b{font-size:16px;overflow-wrap:anywhere}
+.list-tools[hidden],.table-wrap[hidden],.route-destinations[hidden],tr[hidden]{display:none!important}
+.client-toolbar{flex-wrap:wrap}
+.client-toolbar .client-filter-label{min-width:120px}
+.language-toggle{white-space:nowrap}
+.login-card .language-toggle{float:right;width:auto}
+html[dir=rtl] body{font-family:Tahoma,Arial,sans-serif;letter-spacing:normal}
+html[dir=rtl] :is(h1,h2,h3,.nav-caption,.section-kicker,.eyebrow,.route-eyebrow,th){letter-spacing:normal}
+html[dir=rtl] .sidebar{left:auto;right:0}
+html[dir=rtl] .workspace-main{margin-left:0;margin-right:238px}
+html[dir=rtl] :is(td,th,.nav-item,.page-heading,.modal-content,label){text-align:start}
+html[dir=rtl] :is(.mono,pre,code,.schema-json,.subscription-url,.brand,.login-brand,.login-footer){direction:ltr;unicode-bidi:isolate}
+html[dir=rtl] :is(.nav-count,.topbar-end,.sidebar-signout){margin-left:0;margin-right:auto}
+html[dir=rtl] .login-card .language-toggle{float:left}
+html[dir=rtl] .pagination{direction:ltr}
+@media(max-width:1200px){html[dir=rtl] .workspace-main{margin-right:205px}}
+@media(max-width:700px){html[dir=rtl] .workspace-main{margin-right:0}html[dir=rtl] .sidebar:not(.open){transform:translateX(100%)}html[dir=rtl] .sidebar.open{transform:none}.topbar-end .language-toggle{display:inline-flex;padding:5px 8px}}

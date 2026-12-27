@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import json
 from pathlib import Path
+import re
 import secrets
 import time
 from . import __version__, notifications, traffic, client_delivery
@@ -30,16 +31,27 @@ def document(store):
                 'panel_traffic_baseline': value('panel_traffic_baseline', 0)}
 
 
-def snapshot(store):
+NAME = re.compile(r"nara-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.json")
+
+
+def snapshot(store, *, scheduled=False, keep=10):
     value = document(store)
     encoded = json.dumps(value, ensure_ascii=False).encode()
     require(len(encoded)<=MAX_BYTES, 'Backup exceeds the 12 MiB portable limit')
     directory = store.directory/'backups'
+    require(not directory.is_symlink(), 'Invalid backup directory')
     directory.mkdir(mode=0o700, exist_ok=True); directory.chmod(0o700)
+    if scheduled:
+        directory = directory/'scheduled'
+        require(not directory.is_symlink(), 'Invalid scheduled backup directory')
+        directory.mkdir(mode=0o700, exist_ok=True)
+        directory.chmod(0o700)
     filename = 'nara-'+dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+secrets.token_hex(4)+'.json'
     path = directory/filename
     atomic_write(path, encoded.decode()); path.chmod(0o600)
-    for old in sorted(directory.glob('nara-*.json'), key=lambda x: x.stat().st_mtime, reverse=True)[10:]:
+    copies = (p for p in directory.glob('nara-*.json') if NAME.fullmatch(p.name) and p != path
+              and not p.is_symlink() and p.is_file())
+    for old in sorted(copies, key=lambda x: x.stat().st_mtime_ns, reverse=True)[keep-1:]:
         if old.is_file() and not old.is_symlink():old.unlink()
     return {'backup': value, 'filename': filename, 'path': str(path), 'size': len(encoded)}
 

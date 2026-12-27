@@ -1,12 +1,23 @@
 # NARA Panel
 
-An independent English web panel for running **Sing-box on your own Linux server**. Inspired by the NARA OpenWrt project's orange skin, local configuration generation, and validation-before-activation workflow. This is a separate server application; it does not modify the OpenWrt project.
+An independent web panel with English and Persian controls for running **Sing-box on your own Linux server**. Inspired by the NARA OpenWrt project's orange skin, local configuration generation, and validation-before-activation workflow. This is a separate server application; it does not modify the OpenWrt project.
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
-## NARA 1.14.11.3 · Sing-box 1.14.11
+## NARA 1.14.11.4 · Sing-box 1.14.11
 
 This revision targets [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11).
+- **Operations → Scheduled backups** creates private portable JSON snapshots daily or weekly in the panel time zone. Enablement starts with the next scheduled hour. A missed run is caught up once. Keep 1–90 local copies under `backups/scheduled` independently of the ten manual snapshots. Downloads, immediate runs and changes require administrator verification. Protect the files as credentials. Keep a full server backup before upgrades. Operations settings and history stay on the original server.
+- **Destination health** optionally checks up to 24 enabled destinations through the running core every 5–1440 minutes. ipinfo.io sees each exit IP. Review 24 recent samples and select failure, recovery and backup alerts in Notifications. The monitor leaves routes unchanged. Both schedules and remote uploads start disabled.
+- **Change history** records configuration edits by section and position. It shows numeric and boolean differences for selected fields and hides private values. The default is 30 days, capped at 500 entries. Zero clears and disables the log.
+- Choose **فارسی** in the panel or service page for RTL controls. The browser remembers each origin separately. Technical fields and some messages remain in English. Switch Destinations between cards and a table, search and sort tables, and filter clients by presence, activation, upcoming expiry or exhausted quota.
+
+### Optional encrypted off-site backup
+
+On a systemd installation, install rclone and use `rclone config` to create an S3 or SFTP backend and a [crypt remote](https://rclone.org/crypt/) named `nara` pointing to a dedicated path on that backend. For [SFTP](https://rclone.org/sftp/) set `known_hosts_file` with a verified host key. Use absolute paths readable by the service outside home directories. Install the dedicated config as `/etc/nara-backup.conf` with owner `root:nara-panel` and mode `0640`. Keep recovery keys separately. Enable remote copy in Operations, run a backup, and verify a decrypted restore. NARA uses [copyto](https://rclone.org/commands/rclone_copyto/) and leaves remote retention to the storage operator. Check remote failures and rerun manually.
+
+### Client services from 1.14.11.3
+
 - **Clients → Plans** saves quota, validity, reset period, inbounds, groups and tags as editable defaults for individual or bulk creation. Existing clients keep their settings when plans change.
 - **Validity from first traffic** starts on the first positive usage sample. Profile downloads do not start the clock. **Reset traffic every** renews the allowance in fixed 24-hour days, anchored to first traffic for delayed accounts or to configuration time otherwise. Missed periods are caught up when accounting resumes. Resets preserve usage history and expiry. Zero disables either option.
 - **Connection format** and the private service page offer `?format=auto`, `mihomo`, `clash` and `happ`. Old URLs and `?format=json` remain Sing-box JSON. Automatic mode uses User-Agent with a JSON fallback. Classic Clash exports VMess and Trojan, Mihomo adds VLESS, AnyTLS, TUIC and Hysteria2. Happ exports Base64-encoded VLESS, VMess and Trojan links. Unsupported combinations can be omitted. An empty selection returns HTTP 406. Use Sing-box for full fidelity.
@@ -25,13 +36,13 @@ See [verification results](VERIFICATION.md) for details of the Linux builds, upg
 
 ### Install from the bundled Linux archive
 
-Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.3](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.3). The one-line launcher follows the public branch and may install a later version.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.4](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.4). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
 ```sh
-sha256sum -c nara-panel_1.14.11.3_linux.tar.gz.sha256
-tar -xzf nara-panel_1.14.11.3_linux.tar.gz
+sha256sum -c nara-panel_1.14.11.4_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.4_linux.tar.gz
 cd nara-panel
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata

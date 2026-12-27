@@ -24,6 +24,7 @@ class Store:
     def __init__(self, directory):
         self.notification_wakeup = threading.Event()
         self.client_delivery_wakeup = threading.Event()
+        self.backup_lock = threading.Lock()
         self._workspace_lock = threading.Lock()
         self._workspace_operations = 0
         self._workspace_resetting = False
@@ -47,6 +48,7 @@ class Store:
                 CREATE TABLE IF NOT EXISTS client_messages(id INTEGER PRIMARY KEY,client_id TEXT,channel TEXT,recipient TEXT,template_id TEXT,created REAL,available REAL,attempts INTEGER DEFAULT 0,status TEXT DEFAULT 'queued',error TEXT DEFAULT '',stage INTEGER DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS client_bot_pairs(token_hash TEXT PRIMARY KEY,client_id TEXT,capability TEXT,bot_hash TEXT,expires REAL);
                 CREATE TABLE IF NOT EXISTS client_bot_bindings(client_id TEXT PRIMARY KEY,chat_id TEXT,bot_hash TEXT,capability TEXT,created REAL);
+                CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, at REAL, revision INTEGER, summary TEXT);
                 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at REAL, message TEXT);
             """)
             if 'stage' not in {row[1] for row in db.execute('PRAGMA table_info(client_messages)')}:db.execute('ALTER TABLE client_messages ADD COLUMN stage INTEGER DEFAULT 0')
@@ -101,7 +103,7 @@ class Store:
         with self.connect() as db:
             db.execute("PRAGMA secure_delete=ON")
             for table in ("kv", "traffic", "traffic_history", "sessions", "api_keys", "notifications",
-                          "client_messages", "client_bot_pairs", "client_bot_bindings", "audit"):
+                          "client_messages", "client_bot_pairs", "client_bot_bindings", "audit", "changes"):
                 db.execute(f"DELETE FROM {table}")
             db.executemany("INSERT INTO kv VALUES(?,?)", (
                 (key, json.dumps(value)) for key, value in
@@ -112,6 +114,10 @@ class Store:
     def commit_configuration(self, state, save=False, reset_client=None, restore=None):
         """Publish the active model, optional edits, and a usage reset together."""
         with self.connect() as db:
+            if save:
+                from . import history
+                db.execute("BEGIN IMMEDIATE")
+                history.commit(db, state, reset_client, restore is not None)
             records = [("active", state), ("autostart", True)]
             if save:
                 records.append(("state", state))

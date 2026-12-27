@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import __version__, options
 from .config import COLLECTIONS, build_config, client_config, eligible, host, normalize_dns_record, require, validate
 from . import native, warp, security, clients, notifications, accounts, api_keys, rest, traffic, portable, client_links, migration, destination_import, client_portal, client_delivery
-from . import core_update, probes, plans, subscriptions
+from . import core_update, probes, plans, subscriptions, operations, history
 from .updates import UpdateChecker
 from .runtime import Metrics, atomic_write
 from .store import password_matches
@@ -239,7 +239,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 ready = runtime.running and runtime.started is not None
                 return self.send(200, {"ok": True, "version": __version__, "core_running": ready})
             if role == 'subscription' and path.startswith('/portal-assets/'):
-                files={'style.css':'client-portal.css','portal.js':'client-portal.js','qrcodegen.js':'vendor/qrcodegen.js','subscription-qr.js':'subscription-qr.js'}
+                files={'language.js':'language.js','style.css':'client-portal.css','portal.js':'client-portal.js','qrcodegen.js':'vendor/qrcodegen.js','subscription-qr.js':'subscription-qr.js'}
                 asset=files.get(path[len('/portal-assets/'):])
                 if asset:
                     file=web_dir/asset
@@ -326,6 +326,14 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                     client=next((x for x in model['clients'] if x['id']==path.rsplit('/',1)[-1]),None)
                     require(client is not None,'Client no longer exists')
                     return self.send(200, {'links':client_links.links(model,client,store.totals()),'portal_url':client_portal.url(model,access,'http://'+self.headers.get('Host','')+base_path+'/',client),'telegram_paired':bool(client_delivery.binding(store,client))})
+                if path == "/api/operations":
+                    with runtime.lock:
+                        overview = operations.overview(store)
+                    return self.send(200, overview)
+                if path == "/api/changes":
+                    offset = int(parse_qs(urlsplit(self.path).query).get("offset", ["0"])[0])
+                    require(0 <= offset < 500, "Invalid page")
+                    return self.send(200, history.page(store, operations.settings(store)["days"], offset))
                 if path == "/api/dashboard":
                     with runtime.lock:
                         status = runtime.status()
@@ -351,7 +359,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             assets["/dns-presets.js"] = "dns-presets.js"
             assets["/routing.js"] = "routing.js"
             assets["/dns-rules.js"] = "dns-rules.js"
-            for script in ("account.js", "integrations.js", "clients.js", "insights.js", "transfer.js"):
+            for script in ("account.js", "integrations.js", "clients.js", "insights.js", "transfer.js", "operations.js", "language.js"):
                 assets["/" + script] = script
             if path in assets:
                 file = web_dir / assets[path]
@@ -488,6 +496,22 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                     traffic.sample_host(store)
                     traffic.reset(store,data.get('kind'))
                 return self.send(200, {'ok':True})
+            if path in ("/api/operations", "/api/backup/run", "/api/backup/download"):
+                with account_lock:
+                    accounts.verify(store, store.get("admin"), data, self.cookie_token())
+                require(store.backup_lock.acquire(False), "A backup is running. Retry shortly.")
+                try:
+                    if path == "/api/operations":
+                        with runtime.lock:
+                            operations.save(store, data.get("settings"))
+                        result = {"ok":True}
+                    elif path == "/api/backup/download":
+                        result = operations.download(store, data.get("filename"))
+                    else:
+                        result = operations.backup(store, runtime, operations.settings(store))
+                finally:
+                    store.backup_lock.release()
+                return self.send(200, result)
             if path in ('/api/backup/create','/api/backup/restore','/api/clients-csv'):
                 with account_lock:
                     accounts.verify(store,store.get('admin'),data,self.cookie_token())
@@ -814,6 +838,8 @@ def serve(store, runtime, bind="127.0.0.1", port=10000, secure_cookie=False, web
     server.daemon_threads = subscription.daemon_threads = True
     threading.Thread(target=subscription.serve_forever, kwargs={"poll_interval": .5}, daemon=True).start()
     threading.Thread(target=runtime.worker, daemon=True).start()
+    for job in ("backup","monitor"):
+        threading.Thread(target=operations.worker, args=(store,runtime,job), daemon=True).start()
     notifier = notifications.Worker(store, runtime)
     messenger=client_delivery.Worker(store,runtime,access)
     threading.Thread(target=messenger.run,daemon=True).start()

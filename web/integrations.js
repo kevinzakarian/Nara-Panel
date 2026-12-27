@@ -36,7 +36,7 @@ function renderNotifications(){
  const categories=[
   ['Service & security',['panel_started','core_up','core_down','login','login_failed','admin_changed','api_key','config_saved','apply_failed']],
   ['Clients & traffic',['clients_created','clients_updated','clients_deleted','quota_warning','quota_reached','expiry_warning','expired']],
-  ['Server health',['server_traffic_warning','resource_alert','resource_recovery']]
+  ['Server health',['server_traffic_warning','resource_alert','resource_recovery','backup_failed','destination_down','destination_up']]
  ];
  const zone=panelTimeZone();
  return heading(btn('Send test message','integration-telegram-test','check','',t.enabled?'':'disabled'))+`

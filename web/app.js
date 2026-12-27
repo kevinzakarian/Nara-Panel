@@ -3,6 +3,7 @@ const $ = (q, root = document) => root.querySelector(q);
 const $$ = (q, root = document) => [...root.querySelectorAll(q)];
 const e = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const paths = {
+ operations:'M2 12h5l4-9 4 18 3-9h4',
  email:'M3 5h18v14H3z M3 5l9 7 9-7',account:'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M4 21v-2a8 8 0 0 1 16 0v2',notifications:'M18 8a6 6 0 0 0-12 0c0 8-3 8-3 8h18s-3 0-3-8 M10 20h4',api:'m8 5-6 7 6 7 M16 5l6 7-6 7 M14 3l-4 18',about:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18 M12 11v6 M12 7h.01',
  dashboard:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  inbounds:'M4 7h16v5H4z M4 15h16v5H4z M7 9.5h.01 M7 17.5h.01 M12 4V2 M9 4h6',
@@ -31,8 +32,8 @@ const paths = {
 const icon = name => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[name] || paths.code}"/></svg>`;
 const btn = (text, action, symbol = 'plus', cls = '', attrs = '') => `<button type="button" class="btn ${cls}" data-action="${action}" ${attrs}>${icon(symbol)}${text}</button>`;
 const rowBtn = (title, action, symbol, id, collection='') => `<button title="${e(title)}" aria-label="${e(title)}" data-action="${action}" data-id="${e(id)}" data-collection="${collection}">${icon(symbol)}</button>`;
-const titles = {dashboard:'Overview',inbounds:'Inbounds',tls:'TLS certificates',dns:'DNS',clients:'Clients',routing:'Routing',destinations:'Destinations',core:'Core features',settings:'Settings',notifications:'Notifications',email:'Email',api:'API access',account:'Administrator',about:'About'};
-const descriptions = {email:'SMTP delivery and service email templates.',dashboard:'An overview of your server and services, at a glance.',inbounds:'Configure and manage the entry points to your server.',tls:'Secure every connection with the right certificate.',dns:'Manage resolvers, DNS rules, and rule sets in one place.',clients:'Your clients, their traffic, and their access.',routing:'Control how server traffic matches and leaves.',destinations:'Manage outbound connections, groups and endpoints used by your rules.',core:'Endpoints, services, certificates and the remaining core features.',settings:'Server preferences and service controls.',account:'Your profile, sign-in details and two-factor authentication.',notifications:'Useful updates from your server, delivered to Telegram.',api:'Connect scripts and other apps to your panel.',about:'Versions, project information and help.'};
+const titles = {dashboard:'Overview',inbounds:'Inbounds',tls:'TLS certificates',dns:'DNS',clients:'Clients',routing:'Routing',destinations:'Destinations',core:'Core features',operations:'Operations',settings:'Settings',notifications:'Notifications',email:'Email',api:'API access',account:'Administrator',about:'About'};
+const descriptions = {operations:'Scheduled backups, destination health and configuration changes.',email:'SMTP delivery and service email templates.',dashboard:'An overview of your server and services, at a glance.',inbounds:'Configure and manage the entry points to your server.',tls:'Secure every connection with the right certificate.',dns:'Manage resolvers, DNS rules, and rule sets in one place.',clients:'Your clients, their traffic, and their access.',routing:'Control how server traffic matches and leaves.',destinations:'Manage outbound connections, groups and endpoints used by your rules.',core:'Endpoints, services, certificates and the remaining core features.',settings:'Server preferences and service controls.',account:'Your profile, sign-in details and two-factor authentication.',notifications:'Useful updates from your server, delivered to Telegram.',api:'Connect scripts and other apps to your panel.',about:'Versions, project information and help.'};
 let optionSchema,coreCatalog;
 let accessSettings={sub_path:'/subscriptions',subscription_port:10001,subscription_scheme:'http',managed:false},accessChangePending=false;
 let routingTab='route_rules',coreTab='endpoints';
@@ -89,7 +90,7 @@ async function api(path, body, options={}) {
 }
 
 function toast(message, error=false) { const node=document.createElement('div');node.className='toast'+(error?' error':'');node.textContent=message;$('#toasts').append(node);setTimeout(()=>node.remove(),6500); }
-function showLogin() { state=null;dashboard=null;$('#login').hidden=false;$('#app').hidden=true;csrf='';if($('#modal')?.open)$('#modal').close();$('#modal-body')?.replaceChildren();modalSubmit=null;apiKeyData=null;telegramData=null;clientDeliveryData=null;clientShareData.clear();selectedClients.clear();updateAdminUI({username:'Administrator',avatar:'ember',two_factor:false,recovery_remaining:0}); }
+function showLogin() { if(typeof opsModel!=='undefined'){opsModel=null;opsOffset=0;opsTab='backups';}state=null;dashboard=null;$('#login').hidden=false;$('#app').hidden=true;csrf='';if($('#modal')?.open)$('#modal').close();$('#modal-body')?.replaceChildren();modalSubmit=null;apiKeyData=null;telegramData=null;clientDeliveryData=null;clientShareData.clear();selectedClients.clear();updateAdminUI({username:'Administrator',avatar:'ember',two_factor:false,recovery_remaining:0}); }
 async function boot() {
  try { const session=await api('session');csrf=session.csrf;[optionSchema,coreCatalog]=await Promise.all([api('options'),api('core-schema')]);CoreSchema.configure(coreCatalog);updateAdminUI(session);await load();if(csrf!==session.csrf)return;$('#login').hidden=true;$('#app').hidden=false;void api('check-updates',{}).catch(()=>{}); }
  catch(err) { showLogin();if (err.message !== 'Please sign in first') $('#login-error').textContent=err.message; }
@@ -146,7 +147,10 @@ function render() {
  if(page==='core'&&state.settings.core_features_enabled===false)page='settings';
  if(page!=='settings'&&typeof NaraTheme!=='undefined')NaraTheme.apply(state.settings);
  $('#content').dataset.page=page;renderNav();$('#crumb').textContent=titles[page];document.title=titles[page]+' · NARA';
- $('#content').innerHTML=({dashboard:renderDashboard,inbounds:renderInbounds,tls:renderTLS,dns:renderDNS,routing:renderRouting,destinations:renderDestinations,core:renderCore,clients:renderClients,settings:renderSettings,account:renderAccount,notifications:renderNotifications,email:renderEmail,api:renderAPI,about:renderAbout}[page])();
+ $('#content').innerHTML=({dashboard:renderDashboard,inbounds:renderInbounds,tls:renderTLS,dns:renderDNS,routing:renderRouting,destinations:renderDestinations,core:renderCore,clients:renderClients,settings:renderSettings,operations:()=>renderOperations(),account:renderAccount,notifications:renderNotifications,email:renderEmail,api:renderAPI,about:renderAbout}[page])();
+ if(page==='operations')loadOperations();
+ if(typeof enhanceLists==='function')enhanceLists(page);
+
 }
 // The overview is read-only except for links and buttons. Reuse its nodes so
 // refreshes keep keyboard focus, text selection and horizontal scroll positions.
@@ -765,6 +769,7 @@ async function details(id) {
 function confirmAction(title,text,run,label='Confirm') {openModal(title,'',`<p class="confirm-text">${e(text)}</p>`,run,label);}
 async function handle(action,target) {
  const id=target.dataset.id,collection=target.dataset.collection;
+ if(action.startsWith('ops-'))return handleOperations(action,target);
  if(action==='import-openvpn')return importOpenVPNProfile();
  if(action==='import-wireguard')return importWireGuardProfile();
  if(action.startsWith('delivery-'))return handleDelivery(action,target);

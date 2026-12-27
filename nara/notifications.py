@@ -8,6 +8,8 @@ from urllib import error, request
 from . import timezones
 
 EVENTS={
+ 'backup_failed':('⚠️','Scheduled backup failed'),
+ 'destination_down':('🔴','Destination unreachable'), 'destination_up':('🟢','Destination recovered'),
  'panel_started':('🚀','Panel started'), 'core_up':('🟢','Core is running'), 'core_down':('🔴','Core stopped'),
  'login':('🔐','Administrator signed in'), 'login_failed':('🛡️','Sign-in attempt rejected'),
  'admin_changed':('🔑','Administrator security changed'), 'api_key':('🔌','API access changed'),

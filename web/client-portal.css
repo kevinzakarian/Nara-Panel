@@ -3,3 +3,7 @@
 header button{font-size:12px;padding:8px 10px}header{flex-wrap:wrap}
 
 button.is-connected:disabled{opacity:1;color:#387452;background:#f0f8f2;cursor:default;border-color:#cce2d3}
+header{flex-wrap:wrap}html[dir=rtl] body{font-family:Tahoma,Arial,sans-serif}
+html[dir=rtl] .identity>span{margin-left:0;margin-right:auto}
+#link,#directions,#qr{direction:ltr;text-align:left;unicode-bidi:isolate}
+#name{unicode-bidi:plaintext}

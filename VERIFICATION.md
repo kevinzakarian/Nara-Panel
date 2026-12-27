@@ -1,4 +1,8 @@
-# NARA Panel 1.14.11.3 verification
+# NARA Panel 1.14.11.4 verification
+
+Linux checks include schedule catch-up, rotation, private file permissions, administrative verification, download restrictions, simulated remote failures, alert transitions, redacted history and retention. Browser tests use jsdom to check RTL, service-page language persistence, table actions, localized filtering, client sorting and the schedule form. The automated suite uses simulated provider responses and needs no external storage credentials.
+
+## Previous release 1.14.11.3
 
 The Linux release checks cover managed Snell 5 and 6 transfers and per-client counters, delayed activation with a real client, quota exhaustion and recovery, schedule persistence and rollback, template CRUD and permissions, subscription auto-detection, token revocation, QR payloads and bulk defaults. The pinned core remains Sing-box 1.14.11.
 
