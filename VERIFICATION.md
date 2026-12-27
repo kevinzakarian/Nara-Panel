@@ -1,4 +1,8 @@
-# NARA Panel 1.14.11.4 verification
+# NARA Panel 1.14.11.5 verification
+
+The Linux suite exercises role boundaries, isolated sessions, CSRF, password rotation, immediate revocation, draft replay, stable IDs, denied actions, stale revisions and browser-based review. Real-core tests cover a rejected batch preserving the working process, one launch for combined network changes, and different restart decisions for active and unused TLS certificates. The browser tests use jsdom.
+
+## Previous release 1.14.11.4
 
 Linux checks include schedule catch-up, rotation, private file permissions, administrative verification, download restrictions, simulated remote failures, alert transitions, redacted history and retention. Browser tests use jsdom to check RTL, service-page language persistence, table actions, localized filtering, client sorting and the schedule form. The automated suite uses simulated provider responses and needs no external storage credentials.
 

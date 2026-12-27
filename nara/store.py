@@ -40,6 +40,7 @@ class Store:
                     download INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS traffic_history(kind TEXT NOT NULL,id TEXT NOT NULL,step INTEGER NOT NULL,at INTEGER NOT NULL,upload INTEGER NOT NULL,download INTEGER NOT NULL,PRIMARY KEY(kind,id,step,at));
                 CREATE INDEX IF NOT EXISTS traffic_history_time ON traffic_history(step,at);
+                CREATE TABLE IF NOT EXISTS team_sessions(token TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires REAL NOT NULL, member TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
                     scopes TEXT NOT NULL, created REAL NOT NULL, expires REAL NOT NULL, last_used REAL, revoked INTEGER DEFAULT 0);
@@ -102,7 +103,7 @@ class Store:
     def reset_workspace(self, state, admin):
         with self.connect() as db:
             db.execute("PRAGMA secure_delete=ON")
-            for table in ("kv", "traffic", "traffic_history", "sessions", "api_keys", "notifications",
+            for table in ("kv", "traffic", "traffic_history", "sessions", "team_sessions", "api_keys", "notifications",
                           "client_messages", "client_bot_pairs", "client_bot_bindings", "audit", "changes"):
                 db.execute(f"DELETE FROM {table}")
             db.executemany("INSERT INTO kv VALUES(?,?)", (
@@ -192,15 +193,32 @@ class Store:
 
     def session(self, raw):
         with self.connect() as db:
-            row = db.execute("SELECT csrf,expires FROM sessions WHERE token=?", (hashlib.sha256(raw.encode()).hexdigest(),)).fetchone()
-            return {"csrf": row[0], "expires": row[1]} if row and row[1] > time.time() else None
+            token = hashlib.sha256(raw.encode()).hexdigest()
+            # Older panel versions treat every row in sessions as an owner.
+            row = db.execute("SELECT csrf,expires,'' FROM sessions WHERE token=? UNION ALL "
+                             "SELECT csrf,expires,member FROM team_sessions WHERE token=?", (token,token)).fetchone()
+            if not row or row[1] <= time.time():
+                return None
+            session = {"csrf": row[0], "expires": row[1], "role":"owner"}
+            if row[2]:
+                team = db.execute("SELECT value FROM kv WHERE key='team'").fetchone()
+                member = next((r for r in json.loads(team[0]) if r["id"] == row[2] and r["enabled"]), None) if team else None
+                if not member or member["role"] not in ("operator","viewer"):
+                    return None
+                session.update(member=row[2], username=member["username"], role=member["role"])
+            return session
 
-    def new_session(self):
+    def new_session(self, member=""):
         token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with self.connect() as db:
             db.execute("DELETE FROM kv WHERE key IN (SELECT 'reauth:' || token FROM sessions WHERE expires<?)", (time.time(),))
             db.execute("DELETE FROM sessions WHERE expires<?", (time.time(),))
-            db.execute("INSERT INTO sessions VALUES(?,?,?)", (hashlib.sha256(token.encode()).hexdigest(), csrf, time.time() + 43200))
+            db.execute("DELETE FROM team_sessions WHERE expires<?", (time.time(),))
+            values = (hashlib.sha256(token.encode()).hexdigest(), csrf, time.time() + 43200)
+            if member:
+                db.execute("INSERT INTO team_sessions VALUES(?,?,?,?)", (*values,member))
+            else:
+                db.execute("INSERT INTO sessions VALUES(?,?,?)", values)
         return token, csrf
 
     def logout(self, raw):
@@ -208,3 +226,4 @@ class Store:
             hashed = hashlib.sha256(raw.encode()).hexdigest()
             db.execute("DELETE FROM kv WHERE key=?", ("reauth:" + hashed,))
             db.execute("DELETE FROM sessions WHERE token=?", (hashed,))
+            db.execute("DELETE FROM team_sessions WHERE token=?", (hashed,))

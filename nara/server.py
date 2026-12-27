@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import __version__, options
 from .config import COLLECTIONS, build_config, client_config, eligible, host, normalize_dns_record, require, validate
 from . import native, warp, security, clients, notifications, accounts, api_keys, rest, traffic, portable, client_links, migration, destination_import, client_portal, client_delivery
-from . import core_update, probes, plans, subscriptions, operations, history
+from . import core_update, probes, plans, subscriptions, operations, history, team
 from .updates import UpdateChecker
 from .runtime import Metrics, atomic_write
 from .store import password_matches
@@ -165,6 +165,9 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             if mutation and not hmac.compare_digest(self.headers.get("X-CSRF-Token", "").encode(), session["csrf"].encode()):
                 self.send(403, {"error": "Invalid security token; refresh the page"})
                 return None
+            if not team.allowed(session["role"], self.route_path(), mutation):
+                self.send(403, {"error":"This account cannot perform that action"})
+                return None
             return session
 
         def same_origin(self):
@@ -291,6 +294,14 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 session = self.auth()
                 if not session:
                     return
+                if path == "/api/team":
+                    return self.send(200, {"members":[team.public(r) for r in team.members(store)]})
+                if path == "/api/overview":
+                    with runtime.lock:
+                        summary = team.overview(store, runtime)
+                    return self.send(200, summary)
+                if path == "/api/session" and session.get("member"):
+                    return self.send(200, {k:session[k] for k in ("csrf","username","role")})
                 if path == "/api/session":
                     return self.send(200, {"csrf": session["csrf"], **security.public_admin(store.get("admin"))})
                 if path == "/api/access":
@@ -359,7 +370,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             assets["/dns-presets.js"] = "dns-presets.js"
             assets["/routing.js"] = "routing.js"
             assets["/dns-rules.js"] = "dns-rules.js"
-            for script in ("account.js", "integrations.js", "clients.js", "insights.js", "transfer.js", "operations.js", "language.js"):
+            for script in ("account.js", "integrations.js", "clients.js", "insights.js", "transfer.js", "operations.js", "workspace.js", "language.js"):
                 assets["/" + script] = script
             if path in assets:
                 file = web_dir / assets[path]
@@ -388,7 +399,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 self.same_origin()
                 self.post()
             except (ValueError, KeyError, TypeError, OverflowError) as exc:
-                if self.route_path() in ("/api/save", "/api/settings", "/api/core-options", "/api/clients-bulk-create", "/api/clients-bulk-action"):
+                if self.route_path() in ("/api/batch", "/api/save", "/api/settings", "/api/core-options", "/api/clients-bulk-create", "/api/clients-bulk-action"):
                     notifications.emit(store, "apply_failed", "A settings change was rejected. Previous working settings were retained.", "apply-failed", 300)
                 self.send(400, {"error": str(exc) if isinstance(exc, ValueError) else "Invalid data structure"})
             except subprocess.TimeoutExpired:
@@ -423,6 +434,11 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                     require(admin is not None, "Administrator is not initialized; run the init command")
                     username = str(data.get("username", ""))
                     password = str(data.get("password", ""))
+                    member = None
+                    if username != admin["username"]:
+                        member = next((r for r in team.members(store) if r["username"] == username and r["enabled"]), None)
+                        if member:
+                            admin = member
                     valid = len(password) <= 256 and password_matches(password, admin["password"])
                     if not valid or not hmac.compare_digest(username.encode(), admin["username"].encode()):
                         notifications.emit(store, 'login_failed', 'An administrator sign-in attempt was rejected.', 'failed-login', 900)
@@ -433,15 +449,41 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                         notifications.emit(store, 'login_failed', 'An administrator sign-in attempt was rejected.', 'failed-login', 900)
                         return self.send(401, {'error': 'Invalid or already used verification code'})
                     if admin.get('totp_secret'): store.set('admin', admin)
-                    token, csrf = store.new_session()
+                    token, csrf = store.new_session(member["id"] if member else "")
                 with throttle_lock:login_attempts.pop(peer, None)
                 cookie = "nara_session=" + token + "; HttpOnly; SameSite=Strict; Path=" + cookie_path + "; Max-Age=43200" + ("; Secure" if secure_cookie else "")
-                store.audit("Administrator signed in")
+                store.audit("Administrator signed in · " + admin["username"])
                 notifications.emit(store, 'login', 'A new authenticated administrator session started.')
                 return self.send(200, {"csrf": csrf}, headers={"Set-Cookie": cookie})
-            if not self.auth(mutation=True):
+            session = self.auth(mutation=True)
+            if not session:
                 return
             data = self.json_body()
+            if path in ("/api/team", "/api/team/password"):
+                with account_lock:
+                    require(store.session(self.cookie_token()), "Sign in again")
+                    if path == "/api/team":
+                        accounts.verify(store, store.get("admin"), data, self.cookie_token())
+                        result = team.change(store, data)
+                    else:
+                        require(session.get("member"), "Use owner credentials settings")
+                        bucket = accounts.attempt(store,self.cookie_token())
+                        result = team.change(store, data, session["member"])
+                        store.set(bucket,[])
+                notifications.emit(store, "admin_changed", "Delegated administrator access changed.")
+                return self.send(200, result)
+            if session.get("member") and path in team.CONTROL:
+                with runtime.lock:
+                    current = store.session(self.cookie_token())
+                    require(current and current["role"]=="operator", "Operator access required")
+                    if path == "/api/apply" and runtime.running:
+                        return self.send(400, {"error":"Core is already running"})
+                    try:
+                        status, result = self.mutate(path, data)
+                    except Exception:
+                        return self.send(400, {"error":"Core action failed. Contact the owner."})
+                    store.audit("Operator " + current["username"] + " · " + path.split("/")[-1])
+                return self.send(status, {"ok":True})
             if path == "/api/workspace/reset":
                 require(data.get("confirmation") == "RESET NARA", "Type RESET NARA to confirm")
                 with store.workspace_activity(reset=True) as allowed:
@@ -640,9 +682,48 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             finally:
                 warp_lock.release()
 
-        def mutate(self, path, data):
+        def batch(self, data):
+            # Replay against current private state, never trust an entire browser model.
+            state = store.get("state")
+            require(data.get("revision") == state["revision"], "Settings changed. Discard the draft and reload.")
+            changes = data.get("changes")
+            require(isinstance(changes,list) and 1 <= len(changes) <= 50, "Choose 1–50 changes")
+            nonce = data.get("nonce")
+            require(isinstance(nonce,str) and re.fullmatch("[0-9a-f]{32}",nonce), "Invalid draft identifier")
+            require(type(data.get("preview")) is bool, "Specify preview or apply")
+            before = copy.deepcopy(state)
+            for index, item in enumerate(changes):
+                require(isinstance(item,dict) and item.get("action") in ("save","delete","core-options","reorder-rules"),
+                        "Unsupported batch operation")
+                args = item.get("data")
+                require(isinstance(args,dict), "Missing edit")
+                # Stable IDs let later draft rules reference a newly added destination.
+                ident = uuid.uuid5(uuid.NAMESPACE_OID, self.cookie_token()+nonce+str(index)).hex
+                self.mutate("/api/"+item["action"], {**args,"revision":state["revision"]}, state, ident)
+            validate(state)
+            if data["preview"]:
+                summary = list(history.diff(before, state))
+                for profile in state["tls"]:
+                    profile.pop("private_key", None)
+                # Login material for new clients is issued only by the final apply.
+                existing = {c["id"] for c in before["clients"]}
+                for client in state["clients"]:
+                    if client["id"] not in existing:
+                        for key in ("uuid","password","token"):
+                            client.pop(key,None)
+                return 200, {"state":native.redact(state), "summary":summary[:100]}
+            require(state != before, "No changes to apply")
+            state["revision"] += 1
+            result = runtime.apply(state, save=True)
+            store.audit(f'Batch applied · {len(changes)} edits · revision {state["revision"]}')
+            notifications.emit(store, "config_saved", f'{len(changes)} edits applied together.')
+            return 200, {"ok":True, "revision":state["revision"], **result}
+
+        def mutate(self, path, data, draft=None, new_id=None):
             with runtime.lock:
-                state = store.get("state")
+                if path == "/api/batch":
+                    return self.batch(data)
+                state = store.get("state") if draft is None else draft
                 reset_client = None
                 traffic_settings = traffic.validate(data["traffic_settings"]) if path == "/api/settings" and "traffic_settings" in data else None
                 if traffic_settings is not None:traffic_settings={**traffic.settings(store),**{key:traffic_settings[key] for key in ("monthly_bytes","reset_day","interface","count")}}
@@ -716,7 +797,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                         for key in ("config", "extra_options", "extra_client_options"):
                             if key in record:
                                 row[key] = native.preserve_secrets(record[key], source.get(key, {}))
-                        row["id"] = existing.get("id") or uuid.uuid4().hex
+                        row["id"] = existing.get("id") or new_id or uuid.uuid4().hex
                         if row.get("mode") == "native" or collection in native.EXTRA_COLLECTIONS:
                             row["mode"] = "native"
                             require(isinstance(row.get("config"), dict), "Core configuration must be an object")
@@ -798,6 +879,8 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                         reset_client = client["id"]
                 else:
                     return 404, {"error": "Not found"}
+                if draft is not None:
+                    return
                 validate(state)
                 state["revision"] += 1
                 result = runtime.apply(state, save=True, reset_client=reset_client)

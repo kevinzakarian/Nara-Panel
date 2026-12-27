@@ -4,9 +4,17 @@ An independent web panel with English and Persian controls for running **Sing-bo
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
-## NARA 1.14.11.4 · Sing-box 1.14.11
+## NARA 1.14.11.5 · Sing-box 1.14.11
 
 This revision targets [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11).
+### Batch editing and administrator access
+
+- Use **Edit as a batch** on Clients, Inbounds, TLS, Destinations, Routing, DNS or Core features. Save individual record edits, deletions, rule order and core options into a tab-local draft. Add dependencies before references. Review the summary, undo the last edit, discard, or choose **Apply all**. Each preview replays the draft on the current private configuration. Applying a stale revision fails. Reloading or signing out removes the draft. Up to 50 edits per request fit within the 1 MiB body limit. Finish the draft before bulk client actions, generating certificates, sharing credentials or changing server settings.
+- The panel validates the combined configuration and applies one revision. A successful batch needs at most one core restart. Unchanged effective configuration, including edits to unreferenced TLS profiles, preserves the live process. A failed launch can require a rollback restart. See [reload and multi-server assessment](FEATURE_REVIEW.md#architecture-review).
+- **Administrator → Administrators** lets the owner create up to 32 local accounts, change roles or passwords, disable access and remove accounts. These actions require the current owner password and configured second factor. A viewer sees core status, version, aggregate usage and counts. An operator can also validate the configuration, start the stopped core and stop it. Both roles can change their own password. They have a separate console and password-only login. Use HTTPS and restrict administrative network access. Access changes revoke the affected sessions. Delegated accounts stay on the local server and are excluded from portable backups.
+
+### Operations and interface from 1.14.11.4
+
 - **Operations → Scheduled backups** creates private portable JSON snapshots daily or weekly in the panel time zone. Enablement starts with the next scheduled hour. A missed run is caught up once. Keep 1–90 local copies under `backups/scheduled` independently of the ten manual snapshots. Downloads, immediate runs and changes require administrator verification. Protect the files as credentials. Keep a full server backup before upgrades. Operations settings and history stay on the original server.
 - **Destination health** optionally checks up to 24 enabled destinations through the running core every 5–1440 minutes. ipinfo.io sees each exit IP. Review 24 recent samples and select failure, recovery and backup alerts in Notifications. The monitor leaves routes unchanged. Both schedules and remote uploads start disabled.
 - **Change history** records configuration edits by section and position. It shows numeric and boolean differences for selected fields and hides private values. The default is 30 days, capped at 500 entries. Zero clears and disables the log.
@@ -36,13 +44,13 @@ See [verification results](VERIFICATION.md) for details of the Linux builds, upg
 
 ### Install from the bundled Linux archive
 
-Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.4](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.4). The one-line launcher follows the public branch and may install a later version.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.5](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.5). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
 ```sh
-sha256sum -c nara-panel_1.14.11.4_linux.tar.gz.sha256
-tar -xzf nara-panel_1.14.11.4_linux.tar.gz
+sha256sum -c nara-panel_1.14.11.5_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.5_linux.tar.gz
 cd nara-panel
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata

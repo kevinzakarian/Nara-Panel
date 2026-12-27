@@ -3,6 +3,31 @@
  // English is the source language. Localize text nodes without replacing
  // controls, editing submitted values, or reloading an in-progress form.
  const fa=new Map(`
+Administrators|مدیران
+Add administrator|افزودن مدیر
+Edit administrator|ویرایش مدیر
+Delete administrator|حذف مدیر
+Viewer|مشاهده‌گر
+Operator|اپراتور
+Role|نقش
+New password (optional)|رمز جدید (اختیاری)
+Viewers see totals and core status. Operators can also check, start and stop the core.|مشاهده‌گر به آمار کلی و وضعیت هسته دسترسی دارد. اپراتور می‌تواند هسته را بررسی، اجرا و متوقف کند.
+Confirm access with your owner password.|دسترسی را با رمز مالک تأیید کنید.
+Draft changes|پیش‌نویس تغییرات
+Edit as a batch|ویرایش گروهی
+Review and apply|مرور و اعمال
+Apply all|اعمال همه
+Undo last|لغو آخرین تغییر
+Discard|کنار گذاشتن
+Discard draft|حذف پیش‌نویس
+Discard all pending edits?|تمام تغییرات اعمال‌نشده حذف شوند؟
+Review changes|مرور تغییرات
+One validation and apply. Network changes may briefly reconnect clients.|تغییرات یک‌جا بررسی و اعمال می‌شوند. تغییرات شبکه ممکن است اتصال کاربران را موقتاً قطع کند.
+Record edits, rule order and core options stay in this tab until applied. Reloading loses the draft.|ویرایش رکوردها، ترتیب قوانین و تنظیمات هسته تا زمان اعمال در همین زبانه می‌مانند. بارگذاری مجدد پیش‌نویس را پاک می‌کند.
+Added to draft. Review before applying.|به پیش‌نویس افزوده شد. پیش از اعمال مرور کنید.
+Batch applied. Core restarted.|تغییرات اعمال و هسته دوباره اجرا شد.
+Batch applied without restarting the core.|تغییرات بدون راه‌اندازی مجدد هسته اعمال شد.
+Apply or discard the draft first.|ابتدا پیش‌نویس را اعمال یا حذف کنید.
 WORKSPACE|فضای کار
 WELCOME TO YOUR WORKSPACE|به پنل نارا خوش آمدید
 Your server. Your rules.|مدیریت سرور شما

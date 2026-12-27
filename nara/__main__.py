@@ -67,6 +67,8 @@ def main():
                 username = previous.get("username", "admin")
         if (args.command == "init" or args.username is not None) and not re.fullmatch(r"[A-Za-z0-9_.@-]{1,64}", username):
             parser.error("Username must contain 1–64 letters, numbers, dots, underscores, @ or hyphens.")
+        if any(row["username"].casefold() == username.casefold() for row in store.get("team", [])):
+            parser.error("Username is already assigned to a delegated account.")
         password = getpass.getpass(input_label("Admin password (12+ characters): "))
         if len(password) < 12 or len(password) > 256:
             parser.error("Password must be 12–256 characters.")
@@ -80,6 +82,7 @@ def main():
         store.set("admin", {**previous, "username": username, "password": password_hash(password)})
         with store.connect() as db:
             db.execute("DELETE FROM sessions")
+            db.execute("DELETE FROM team_sessions")
         print("Admin saved.")
     else:
         if not store.get("admin"):

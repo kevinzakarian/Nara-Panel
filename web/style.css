@@ -242,3 +242,10 @@ html[dir=rtl] .login-card .language-toggle{float:left}
 html[dir=rtl] .pagination{direction:ltr}
 @media(max-width:1200px){html[dir=rtl] .workspace-main{margin-right:205px}}
 @media(max-width:700px){html[dir=rtl] .workspace-main{margin-right:0}html[dir=rtl] .sidebar:not(.open){transform:translateX(100%)}html[dir=rtl] .sidebar.open{transform:none}.topbar-end .language-toggle{display:inline-flex;padding:5px 8px}}
+
+.batch-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:12px 0}
+.batch-bar small{flex-basis:100%;line-height:1.6}
+#delegate{width:min(840px,94vw);margin:8vh auto}
+#delegate .inline-buttons{flex-wrap:wrap}
+#delegate .detail-stats{margin:24px 0}
+#delegate .card-header{flex-wrap:wrap;gap:12px}

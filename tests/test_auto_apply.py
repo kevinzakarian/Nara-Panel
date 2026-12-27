@@ -434,3 +434,51 @@ class AutoApplyTests(unittest.TestCase):
         self.assertEqual(self.runtime.active, state)
         with socket.create_connection(("127.0.0.1", state["inbounds"][0]["port"]), timeout=1):
             pass
+
+    def test_batch_one_restart_and_failed_batch_keeps_listener(self):
+        state = self.seed()
+        process = self.runtime.process
+        port = free_port()
+        changes = [
+            {"action":"save","data":{"collection":"inbounds","record":{"id":"in1","port":port}}},
+            {"action":"save","data":{"collection":"clients","record":{"id":"user1","note":"reviewed"}}},
+        ]
+        body = dict(nonce="b"*32,revision=state["revision"],changes=changes,preview=True)
+        status, preview, _ = self.request("/api/batch",body)
+        self.assertEqual(status,200,preview)
+        self.assertNotIn("private_key",preview["state"]["tls"][0])
+        self.assertIs(process,self.runtime.process)
+        self.assertEqual(self.store.get("state"),state)
+        body["preview"]=False
+        invalid = {"action":"save","data":{"collection":"inbounds","record":{"id":"in1","port":self.runtime.stats_port}}}
+        self.assertEqual(self.request("/api/batch",dict(body,changes=changes+[invalid]))[0],400)
+        self.assertIs(process,self.runtime.process)
+        self.assertEqual(self.store.get("state"),state)
+        with mock.patch.object(self.runtime,"launch",wraps=self.runtime.launch) as launch:
+            status, result, _ = self.request("/api/batch",body)
+            self.assertEqual(status,200,result)
+            launch.assert_called_once()
+        self.assertTrue(result["restarted"])
+        self.assertEqual(self.store.get("state")["clients"][0]["note"],"reviewed")
+        self.assertEqual(result["revision"],state["revision"]+1)
+        with socket.create_connection(("127.0.0.1",port),timeout=1):
+            pass
+
+    def test_unused_tls_batch_preserves_process_active_key_change_restarts(self):
+        state = self.seed()
+        process = self.runtime.process
+        cert = self_signed({"server_name":"localhost","days":1})
+        def submit(revision,record):
+            body = dict(nonce="e"*32,revision=revision,preview=False,changes=[
+                {"action":"save","data":{"collection":"tls","record":record}},
+                {"action":"save","data":{"collection":"clients","record":{"id":"user1","note":"note"}}}])
+            status,result,_ = self.request("/api/batch",body)
+            self.assertEqual(status,200,result)
+            return result
+        result = submit(state["revision"],cert)
+        self.assertFalse(result["restarted"])
+        self.assertIs(process,self.runtime.process)
+        cert = self_signed({"server_name":"127.0.0.1","days":1})
+        cert["id"]=state["tls"][0]["id"]
+        self.assertTrue(submit(result["revision"],cert)["restarted"])
+        self.assertIsNot(process,self.runtime.process)

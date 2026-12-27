@@ -8,11 +8,16 @@ from .store import password_matches,password_hash
 from .config import require
 
 
-def verify(store, admin, data, session):
+def attempt(store, session):
     bucket='reauth:'+hashlib.sha256(session.encode()).hexdigest()
     now=time.time();attempts=[stamp for stamp in store.get(bucket,[]) if now-stamp<300]
     require(len(attempts)<5,'Too many security attempts; wait five minutes')
     attempts.append(now);store.set(bucket,attempts)
+    return bucket
+
+
+def verify(store, admin, data, session):
+    bucket=attempt(store,session)
     password=data.get('current','')
     require(isinstance(password,str) and len(password)<=256 and password_matches(password,admin['password']), 'Current password is incorrect')
     require(security.verify_factor(admin,data.get('code','')), 'Enter a fresh authenticator code or an unused recovery code')
@@ -23,6 +28,7 @@ def verify(store, admin, data, session):
 def save(store, admin, session=None):
     with store.connect() as db:
         db.execute("INSERT OR REPLACE INTO kv VALUES('admin',?)",(json.dumps(admin),))
+        db.execute("DELETE FROM team_sessions")
         if session:
             db.execute('DELETE FROM sessions WHERE token!=?',(hashlib.sha256(session.encode()).hexdigest(),))
         else:db.execute('DELETE FROM sessions')
@@ -38,6 +44,7 @@ def action(store, path, data, session):
         username=data.get('username',admin['username']);password=data.get('password','')
         require(isinstance(username,str) and re.fullmatch(r'[A-Za-z0-9_.@-]{1,64}',username),'Username must contain 1–64 letters, numbers, dots, underscores, @ or hyphens')
         require(isinstance(password,str) and (not password or 12<=len(password)<=256),'Password must contain 12–256 characters')
+        require(all(r["username"].casefold()!=username.casefold() for r in store.get("team",[])), "Username is already in use")
         require(password or username!=admin['username'],'Enter a new username or password')
         if password and 'password_confirm' in data:require(password==data['password_confirm'],'New passwords do not match')
         verify(store,admin,data,session)

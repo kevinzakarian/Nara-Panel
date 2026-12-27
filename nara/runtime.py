@@ -331,9 +331,19 @@ class Runtime:
             # Link rotation, notes, public URL, and equivalent edits need no restart.
             if save and was_running and old and not reset_client and restore is None:
                 expected = self.with_presence(build_config(state, usage(), old, self.stats_port))
+                # An unreferenced certificate can wait for the next generation.
+                # Compare every file the running configuration actually reads.
+                def strings(value):
+                    if isinstance(value, str):
+                        yield value
+                    elif isinstance(value, (dict, list)):
+                        for child in value.values() if isinstance(value, dict) else value:
+                            yield from strings(child)
+                referenced = set(strings(expected))
                 certificates_match = all((old / (t["id"] + suffix)).exists() and
                     (old / (t["id"] + suffix)).read_text() == t[key]
-                    for t in state["tls"] for suffix, key in ((".crt", "certificate"), (".key", "private_key")))
+                    for t in state["tls"] for suffix, key in ((".crt", "certificate"), (".key", "private_key"))
+                    if str(old / (t["id"] + suffix)) in referenced)
                 if certificates_match and expected == json.loads((old / "config.json").read_text()):
                     try:
                         self.store.commit_configuration(state, save=True)

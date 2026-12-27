@@ -34,7 +34,7 @@ const btn = (text, action, symbol = 'plus', cls = '', attrs = '') => `<button ty
 const rowBtn = (title, action, symbol, id, collection='') => `<button title="${e(title)}" aria-label="${e(title)}" data-action="${action}" data-id="${e(id)}" data-collection="${collection}">${icon(symbol)}</button>`;
 const titles = {dashboard:'Overview',inbounds:'Inbounds',tls:'TLS certificates',dns:'DNS',clients:'Clients',routing:'Routing',destinations:'Destinations',core:'Core features',operations:'Operations',settings:'Settings',notifications:'Notifications',email:'Email',api:'API access',account:'Administrator',about:'About'};
 const descriptions = {operations:'Scheduled backups, destination health and configuration changes.',email:'SMTP delivery and service email templates.',dashboard:'An overview of your server and services, at a glance.',inbounds:'Configure and manage the entry points to your server.',tls:'Secure every connection with the right certificate.',dns:'Manage resolvers, DNS rules, and rule sets in one place.',clients:'Your clients, their traffic, and their access.',routing:'Control how server traffic matches and leaves.',destinations:'Manage outbound connections, groups and endpoints used by your rules.',core:'Endpoints, services, certificates and the remaining core features.',settings:'Server preferences and service controls.',account:'Your profile, sign-in details and two-factor authentication.',notifications:'Useful updates from your server, delivered to Telegram.',api:'Connect scripts and other apps to your panel.',about:'Versions, project information and help.'};
-let optionSchema,coreCatalog;
+let optionSchema,coreCatalog,batchDraft=null,delegateSession=null;
 let accessSettings={sub_path:'/subscriptions',subscription_port:10001,subscription_scheme:'http',managed:false},accessChangePending=false;
 let routingTab='route_rules',coreTab='endpoints';
 const protocolLabel=type=>coreCatalog?.labels[type]||CoreSchema.title(type);
@@ -59,6 +59,11 @@ class PanelRequestError extends Error {
  constructor(message,uncertain=false){super(message);this.name='PanelRequestError';this.uncertain=uncertain;}
 }
 async function api(path, body, options={}) {
+ if(batchDraft&&(path==='config'||path.startsWith('export/')||path.startsWith('client-links/')))throw Error('Apply or discard the draft first.');
+ if(batchDraft&&body!==undefined){
+  if(['save','delete','core-options','reorder-rules'].includes(path))return stageEdit(path,body);
+  if(!['batch','logout','destination-import','test-destination','preview-route','check-updates'].includes(path))throw Error('Apply or discard the draft first.');
+ }
  const writing=body!==undefined,session=csrf,controller=new AbortController();
  const timeout=options.timeoutMs??(path.startsWith('telegram')?20000:writing?90000:20000);
  const timer=setTimeout(()=>controller.abort(),timeout);
@@ -89,13 +94,23 @@ async function api(path, body, options={}) {
  }finally{clearTimeout(timer);}
 }
 
-function toast(message, error=false) { const node=document.createElement('div');node.className='toast'+(error?' error':'');node.textContent=message;$('#toasts').append(node);setTimeout(()=>node.remove(),6500); }
-function showLogin() { if(typeof opsModel!=='undefined'){opsModel=null;opsOffset=0;opsTab='backups';}state=null;dashboard=null;$('#login').hidden=false;$('#app').hidden=true;csrf='';if($('#modal')?.open)$('#modal').close();$('#modal-body')?.replaceChildren();modalSubmit=null;apiKeyData=null;telegramData=null;clientDeliveryData=null;clientShareData.clear();selectedClients.clear();updateAdminUI({username:'Administrator',avatar:'ember',two_factor:false,recovery_remaining:0}); }
+function toast(message, error=false) {
+ if(batchDraft&&!error&&/saved|applied|deleted|removed/i.test(message))message='Added to draft. Review before applying.';
+ const node=document.createElement('div');node.className='toast'+(error?' error':'');node.textContent=message;$('#toasts').append(node);setTimeout(()=>node.remove(),6500); }
+function showLogin() {
+ batchDraft=delegateSession=null;
+ if($('#delegate')){$('#delegate').hidden=true;$('#delegate').replaceChildren();}
+ $('#content')?.replaceChildren();
+  if(typeof opsModel!=='undefined'){opsModel=null;opsOffset=0;opsTab='backups';}state=null;dashboard=null;$('#login').hidden=false;$('#app').hidden=true;csrf='';if($('#modal')?.open)$('#modal').close();$('#modal-body')?.replaceChildren();modalSubmit=null;apiKeyData=null;telegramData=null;clientDeliveryData=null;clientShareData.clear();selectedClients.clear();updateAdminUI({username:'Administrator',avatar:'ember',two_factor:false,recovery_remaining:0}); }
 async function boot() {
- try { const session=await api('session');csrf=session.csrf;[optionSchema,coreCatalog]=await Promise.all([api('options'),api('core-schema')]);CoreSchema.configure(coreCatalog);updateAdminUI(session);await load();if(csrf!==session.csrf)return;$('#login').hidden=true;$('#app').hidden=false;void api('check-updates',{}).catch(()=>{}); }
+ try { const session=await api('session');csrf=session.csrf;
+ if(['operator','viewer'].includes(session.role)){delegateSession=session;return await loadDelegate();}
+ [optionSchema,coreCatalog]=await Promise.all([api('options'),api('core-schema')]);CoreSchema.configure(coreCatalog);updateAdminUI(session);await load();if(csrf!==session.csrf)return;$('#login').hidden=true;$('#app').hidden=false;void api('check-updates',{}).catch(()=>{}); }
  catch(err) { showLogin();if (err.message !== 'Please sign in first') $('#login-error').textContent=err.message; }
 }
 async function load(silent=false) {
+ if(delegateSession)return silent?undefined:loadDelegate();
+ if(batchDraft){if(!silent){state=batchDraft.model;render();}return;}
  const session=csrf;
  if(refreshPending){await refreshPending;if(silent||session!==csrf)return;}
  refreshPending=(async()=>{
@@ -103,8 +118,8 @@ async function load(silent=false) {
    const next=await api('dashboard');if(session!==csrf)return;
    let model=state;
    if(next.core.active_revision!==null&&(next.core.active_revision!==state.revision||next.core.policy_updated!==(state.policy_updated??null)&&next.core.policy_updated!=null)){model=await api('state');if(session!==csrf)return;}
-   state=model;dashboard=next;
-  }else {const values=await Promise.all([api('state'),api('dashboard'),api('access')]);if(session!==csrf)return;[state,dashboard,accessSettings]=values;}
+   if(batchDraft)return;state=model;dashboard=next;
+  }else {const values=await Promise.all([api('state'),api('dashboard'),api('access')]);if(session!==csrf||batchDraft)return;[state,dashboard,accessSettings]=values;}
   if(typeof NaraTheme!=='undefined'&&(!silent||page!=='settings'))NaraTheme.apply(state.settings,true);
   $$('.panel-version').forEach(el=>el.textContent='v'+dashboard.panel_version);
   $('#sidebar-core').textContent=dashboard.core.running?'Core is running':'Core is stopped';
@@ -148,6 +163,7 @@ function render() {
  if(page!=='settings'&&typeof NaraTheme!=='undefined')NaraTheme.apply(state.settings);
  $('#content').dataset.page=page;renderNav();$('#crumb').textContent=titles[page];document.title=titles[page]+' · NARA';
  $('#content').innerHTML=({dashboard:renderDashboard,inbounds:renderInbounds,tls:renderTLS,dns:renderDNS,routing:renderRouting,destinations:renderDestinations,core:renderCore,clients:renderClients,settings:renderSettings,operations:()=>renderOperations(),account:renderAccount,notifications:renderNotifications,email:renderEmail,api:renderAPI,about:renderAbout}[page])();
+ if(typeof batchBar==='function')batchBar();
  if(page==='operations')loadOperations();
  if(typeof enhanceLists==='function')enhanceLists(page);
 
@@ -769,6 +785,10 @@ async function details(id) {
 function confirmAction(title,text,run,label='Confirm') {openModal(title,'',`<p class="confirm-text">${e(text)}</p>`,run,label);}
 async function handle(action,target) {
  const id=target.dataset.id,collection=target.dataset.collection;
+ if(action.startsWith('batch-'))return handleBatch(action);
+ if(action.startsWith('delegate-'))return handleDelegate(action);
+ if(action==='team-list')return teamList();
+ if(action.startsWith('team-'))return editMember(action,id);
  if(action.startsWith('ops-'))return handleOperations(action,target);
  if(action==='import-openvpn')return importOpenVPNProfile();
  if(action==='import-wireguard')return importWireGuardProfile();
