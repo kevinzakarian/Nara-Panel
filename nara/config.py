@@ -7,9 +7,9 @@ import time
 from urllib.parse import urlsplit
 from . import options, native, timezones
 
-PROTOCOLS = ("vless", "vmess", "trojan", "hysteria2", "tuic", "anytls")
+PROTOCOLS = ("vless", "vmess", "trojan", "hysteria2", "tuic", "anytls", "snell")
 TLS_REQUIRED = ("trojan", "hysteria2", "tuic", "anytls")
-COLLECTIONS = ("inbounds", "tls", "dns_servers", "dns_rules", "rule_sets", "clients", "client_groups") + native.EXTRA_COLLECTIONS
+COLLECTIONS = ("inbounds", "tls", "dns_servers", "dns_rules", "rule_sets", "clients", "client_groups", "client_plans") + native.EXTRA_COLLECTIONS
 REMOTE_DNS_TYPES = ("udp", "tcp", "tls", "https", "quic", "h3")
 # An internal authenticated DNS destination; no socket binds this address.
 CLIENT_DNS_ADDRESS = "198.18.0.1"
@@ -37,7 +37,7 @@ def normalize_dns_record(row):
 
 def initial_state():
     return {**{k: [] for k in native.EXTRA_COLLECTIONS}, "core_options": {}, "revision": 0, "inbounds": [], "tls": [], "dns_rules": [], "rule_sets": [],
-            "clients": [], "client_groups": [], "dns_servers": [{"id": "bootstrap", "tag": "bootstrap", "label": "Cloudflare", "type": "udp",
+            "clients": [], "client_groups": [], "client_plans": [], "dns_servers": [{"id": "bootstrap", "tag": "bootstrap", "label": "Cloudflare", "type": "udp",
             "server": "1.1.1.1", "port": 53}],
             "settings": {"server_address": "", "public_url": "", "subscription_url": "", "dns_final": "bootstrap",
                          "block_private": True, "time_zone": "UTC", "core_features_enabled": True, "skin": "ember", "color_mode": "light"}}
@@ -80,6 +80,7 @@ def eligible(client, totals, now=None):
 
 def validate(state):
     require(isinstance(state, dict), "Invalid data structure")
+    state.setdefault("client_plans", [])
     for collection in COLLECTIONS:
         rows = state.get(collection)
         require(isinstance(rows, list) and len(rows) <= 1000, "Too many records")
@@ -128,6 +129,12 @@ def validate(state):
         require(i.get("transport", "tcp") in ("tcp", "ws", "grpc", "http", "httpupgrade", "quic"), "Invalid transport")
         require(i.get("transport", "tcp") == "tcp" or i["type"] in ("vless", "vmess", "trojan"), "Transport is not supported by this protocol")
         require(isinstance(i.get("path", "/"), str) and len(i.get("path", "/")) <= 256, "Invalid transport path")
+        if i["type"] == "snell":
+            require(not i.get("tls_id"), "Snell does not use a TLS profile")
+            require(isinstance(i.get("snell_psk"), str) and 24 <= len(i["snell_psk"]) <= 256, "Invalid Snell PSK")
+            for key in ("extra_options", "extra_client_options"):
+                require(isinstance(i.get(key, {}), dict) and not set(i.get(key, {})) & {"psk", "userkey", "version"},
+                        "Managed Snell keys and version cannot be overridden")
         options.validate_inbound(i)
         profile = next((t for t in state["tls"] if t["id"] == i.get("tls_id")), {})
         if i["type"] in ("hysteria2", "tuic") or i.get("transport") == "quic" or options.get(i, "server_options.flow"):
@@ -219,7 +226,10 @@ def validate(state):
         require(isinstance(group.get("description", ""), str) and len(group.get("description", "")) <= 500, "Group description is too long")
         group_names.append(group["name"].strip().casefold())
     require(len(group_names) == len(set(group_names)), "Group names must be unique")
+    from . import plans
+    plans.validate_plans(state)
     for c in state["clients"]:
+        plans.validate_policy(c)
         from .client_portal import contact
         contact(c.get("email", ""), "email")
         contact(c.get("telegram_id", ""), "telegram")
@@ -268,6 +278,8 @@ def user_entry(c, protocol, inbound=None):
         user["uuid"] = c["uuid"]
     if protocol in ("trojan", "hysteria2", "tuic", "anytls"):
         user["password"] = c["password"]
+    if protocol == "snell":
+        user["userkey"] = c["password"]
     settings = (inbound or {}).get("server_options", {})
     if protocol == "vless" and settings.get("flow"):
         user["flow"] = settings["flow"]

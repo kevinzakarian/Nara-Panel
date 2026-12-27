@@ -127,11 +127,12 @@ def duration(seconds):
 
 
 def variables(model):
+    waiting = str(model['activation_days'])+' days from first traffic' if model.get('activation_days') and not model['expires_at'] else ''
     return {'username':model['name'],'portal_url':model['portal_url'],'subscription_url':model['links'][1]['url'],'sing_box_url':model['links'][0]['url'],
             'config_links':'\n'.join(row['name']+': '+row['url'] for row in model['links'][2:22]),'used_traffic':amount(model['used']),
             'remaining_traffic':amount(model['remaining']),'total_traffic':amount(model['quota']) if model['quota'] else 'Unlimited',
-            'expires':dt.datetime.fromtimestamp(model['expires_at'],dt.timezone.utc).strftime('%Y-%m-%d %H:%M UTC') if model['expires_at'] else 'Never',
-            'remaining_time':duration(model['remaining_seconds'])}
+            'expires':dt.datetime.fromtimestamp(model['expires_at'],dt.timezone.utc).strftime('%Y-%m-%d %H:%M UTC') if model['expires_at'] else waiting or 'Never',
+            'remaining_time':waiting or duration(model['remaining_seconds'])}
 
 
 def qr_png(text):

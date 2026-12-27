@@ -4,9 +4,13 @@ An independent English web panel for running **Sing-box on your own Linux server
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
-## NARA 1.14.11.2 · Sing-box 1.14.11
+## NARA 1.14.11.3 · Sing-box 1.14.11
 
 This revision targets [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11).
+- **Clients → Plans** saves quota, validity, reset period, inbounds, groups and tags as editable defaults for individual or bulk creation. Existing clients keep their settings when plans change.
+- **Validity from first traffic** starts on the first positive usage sample. Profile downloads do not start the clock. **Reset traffic every** renews the allowance in fixed 24-hour days, anchored to first traffic for delayed accounts or to configuration time otherwise. Missed periods are caught up when accounting resumes. Resets preserve usage history and expiry. Zero disables either option.
+- **Connection format** and the private service page offer `?format=auto`, `mihomo`, `clash` and `happ`. Old URLs and `?format=json` remain Sing-box JSON. Automatic mode uses User-Agent with a JSON fallback. Classic Clash exports VMess and Trojan, Mihomo adds VLESS, AnyTLS, TUIC and Hysteria2. Happ exports Base64-encoded VLESS, VMess and Trojan links. Unsupported combinations can be omitted. An empty selection returns HTTP 406. Use Sing-box for full fidelity.
+- **Managed Snell** generates a shared server PSK and uses the account credential as the individual user key. Server versions 5 and 6 export Sing-box clients 4 and 6 respectively. Protect all configuration downloads.
 - **Core features → Endpoints** imports WireGuard `.conf` and OpenVPN TLS client `.ovpn` profiles locally (128 KiB maximum). Review inline material, skipped settings and credentials before saving. External files and hooks are never loaded.
 - **Destinations → Test all** or the clock on a destination or endpoint opens an explicit HTTPS test through the active core. The fixed provider ipinfo.io sees the exit address. Response time includes TLS and HTTP headers. A provider rate limit or outage can prevent lookup. The panel adds a password-protected loopback listener restricted to that host and port, with a separate route per tag. No scheduled probes run.
 - **Routing → Preview route** estimates basic matches for an inbound, destination, port and network without sending traffic. Advanced matches require live evaluation. Reorder traffic rules, DNS rules and shared sets by dragging or using arrows. Remote lists infer the format from the URL path until manually overridden. Clone opens an editable copy. Cloned endpoints can reuse secret keys, so review identities, ports and addresses.
@@ -21,13 +25,13 @@ See [verification results](VERIFICATION.md) for details of the Linux builds, upg
 
 ### Install from the bundled Linux archive
 
-Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.2](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.2). The one-line launcher follows the public branch and may install a later version.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.3](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.3). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
 ```sh
-sha256sum -c nara-panel_1.14.11.2_linux.tar.gz.sha256
-tar -xzf nara-panel_1.14.11.2_linux.tar.gz
+sha256sum -c nara-panel_1.14.11.3_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.3_linux.tar.gz
 cd nara-panel
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata
@@ -45,7 +49,7 @@ sudo env NARA_KEEP_ENTRY=1 sh scripts/install.sh
 The default language is English. Overview versions and update status share one horizontal strip; the client summary ranks the five largest consumers. Core features are visible by default on new installations; Settings can hide the advanced Core features menu while keeping its configured services active.
 
 - **Overview:** Linux CPU, RAM, disk, load, uptime, hostname, assigned IPv4/IPv6 addresses, CPU model in its own labeled row, sampled network traffic, client traffic totals, core status, and recent events. Unavailable measurements are shown as unavailable.
-- **Inbounds:** all 19 Sing-box 1.14.11 types, including Shadowsocks, ShadowTLS, Hysteria, Snell 5/6, Naive, HTTP/SOCKS, TUN, transparent listeners and Cloudflared. Complete versioned forms include nested protocol/TLS/transport/listen options. Existing VLESS, VMess, Trojan, Hysteria2, TUIC and AnyTLS account management remains available. Standalone listeners manage their own credentials. See the [feature review](FEATURE_REVIEW.md).
+- **Inbounds:** all 19 Sing-box 1.14.11 types, including Shadowsocks, ShadowTLS, Hysteria, Snell 5/6, Naive, HTTP/SOCKS, TUN, transparent listeners and Cloudflared. Complete versioned forms include nested protocol/TLS/transport/listen options. Managed accounts support VLESS, VMess, Trojan, Hysteria2, TUIC, AnyTLS and Snell. Standalone listeners manage their own credentials. See the [feature review](FEATURE_REVIEW.md).
 - **TLS:** import PEM certificate/key pairs, validate their match and SAN hostname, generate ECDSA self-signed certificates with one action, show expiry, and download the public certificate. Each profile has explicit client **Allow insecure**, SNI suppression, ALPN, TLS versions and handshake timeout.
 - **DNS:** all 15 typed resolvers, complete logical/default rules and actions, races/speculation, predefined replies, optimistic/cache controls and local/remote/inline rule sets.
 - **Routing:** native sing-box `default` / `logical` rule forms, every supported 1.14.11 match field and all seven actions with their own fields, nested match-only rules, ordered cards, destination groups and shared lists. JSON editing round-trips the same native object.
@@ -276,7 +280,7 @@ QR codes contain the private subscription URL, including the account token and s
 - Usage and expiry are checked every **5 seconds**. Crossing a limit rebuilds the running configuration and restarts the whole core, disconnecting all active connections. Enforcement can overshoot within the polling/restart window. Sudden crashes/power loss can lose the most recent uncollected interval; graceful restarts collect first.
 - Form edits take effect when **Save** succeeds. Account enable/disable, deletion, quota/expiry edits, usage resets, TLS changes and DNS changes apply automatically. Equivalent server configurations, client-only settings and token rotations avoid unnecessary core restarts. A successful usage reset reactivates an otherwise eligible exhausted account. Rotating a subscription URL does not invalidate already downloaded credentials.
 - After **three consecutive failed accounting polls**, the panel stops the core. An unexpected exit is reported and requires **Start core** or a successful settings save; no automatic crash loop is started inside the panel. A normal panel restart restores the last applied configuration if the core had not been explicitly stopped.
-- Panel-managed accounts have no live connected-user count, online indicator, per-device/IP/concurrency limit, per-client speed cap or periodic quota renewal. Standalone protocol settings can have additional upstream controls, but they are not panel account limits. Account status means eligible, not currently connected. Protocol-link/Base64 subscriptions remain outside this release.
+- Panel-managed accounts have no per-device/IP/concurrency limit or per-client speed cap. Standalone protocol settings can have additional upstream controls, but they are not panel account limits. Account status means eligible, not currently connected. Protocol-link/Base64 subscriptions remain outside this release.
 - Imported certificate profiles are stored and used locally. Renew them by editing their TLS profile, or configure an upstream certificate provider through the full core editor when appropriate. Rule-set downloads are performed by the core; failed core validation/download does not replace the active generation.
 - There is one administrator identity. Private keys, client credentials, subscription tokens, and the database must stay private. Core diagnostics live in the private data directory as `core.log`; the UI does not display raw core errors that might contain credentials.
 - For a consistent manual backup, stop the panel service and back up the entire `/var/lib/nara-panel` directory including the SQLite database. Restore only to a trusted host with the service stopped. Automatic encrypted backups and multi-server management are outside this release.
@@ -314,7 +318,7 @@ npm test
 
 Node.js/npm are only used for development QR verification; the installed panel needs neither. QR tests decode the rendered QR with an independent decoder and verify custom paths, IPv6/ports, long links, token rotation, missing public URL behavior, the official import URI with Unicode profile names, format switching, and matching copy/PNG payloads.
 
-Integration tests exercise real loopback transfers for all six protocols, Vision, VMess padding/multiplex, Salamander/Gecko, TUIC congestion settings, AnyTLS padding and every supported V2Ray transport. They also cover automatic HTTP saves, failed-save rollback, usage reset atomicity, inactive inbound checking, DNS options, self-signed TLS verification, accounting, persistence and quota enforcement. They do not change host routes, firewall, or DNS.
+Integration tests exercise real loopback transfers for all seven managed protocols, Vision, VMess padding/multiplex, Salamander/Gecko, TUIC congestion settings, AnyTLS padding and every supported V2Ray transport. They also cover automatic HTTP saves, failed-save rollback, usage reset atomicity, inactive inbound checking, DNS options, self-signed TLS verification, accounting, persistence and quota enforcement. They do not change host routes, firewall, or DNS.
 
 Reset administrator access on an installed server:
 

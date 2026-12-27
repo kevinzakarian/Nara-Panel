@@ -36,7 +36,7 @@ def links(state, client, totals):
             if transport.get('headers',{}).get('Host'):query['host']=transport['headers']['Host']
             if transport.get('service_name'):query['serviceName']=transport['service_name']
         if protocol=='vmess':
-            vmess={'v':'2','ps':tag,'add':server,'port':str(port),'id':item['uuid'],'aid':'0',
+            vmess={'v':'2','ps':tag,'add':server,'port':str(port),'id':item['uuid'],'aid':str(item.get('alter_id',0)),
                    'scy':item.get('security','auto'),'net':transport.get('type','tcp'),'type':'none',
                    'host':query.get('host',''),'path':query.get('path',query.get('serviceName','')),
                    'tls':'tls' if tls.get('enabled') else '', 'sni':tls.get('server_name',''),

@@ -359,3 +359,21 @@ test('settings form retains its rendered revision while a background refresh upd
  const data=JSON.parse(JSON.stringify(fixture));data.state.revision=9;f.w.TestApp.setup(data);assert.equal(root.querySelector('#settings-form').dataset.revision,'0');
  assert.match(fs.readFileSync('web/app.js','utf8'),/revision:Number\(form.dataset.revision\)/);
 }finally{f.close()}});
+test('managed Snell chooses version 6 by default and keeps TLS and client keys out of overrides',async()=>{
+ const f=app();try{
+  const app=f.w.TestApp;
+  let saved;app.saveWith((collection,row)=>saved=row);
+  app.editInbound();
+  const form=f.w.document.querySelector('#modal-form');
+  form.elements.type.value='snell';
+  form.elements.type.dispatchEvent(new f.w.Event('change'));
+  assert.equal(form.elements.tls_id.disabled,true);
+  assert.equal(form.elements['server.version'].value,'6');
+  form.elements['server.version'].value='5';
+  await app.submit();
+  assert.equal(saved.server_options.version,'5');
+  assert.equal(saved.tls_id,'');
+  assert.equal(saved.transport,'tcp');
+  assert.ok(!('psk' in saved.extra_options || 'userkey' in saved.extra_client_options));
+ }finally{f.close()}
+});

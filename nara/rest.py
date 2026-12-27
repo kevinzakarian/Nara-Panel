@@ -7,12 +7,12 @@ from urllib.parse import parse_qs,urlsplit
 from . import __version__,api_keys,native,clients,notifications,traffic,client_links,client_portal
 from .config import require,build_config,client_config,eligible
 
-RESOURCES={'clients':'clients','groups':'client_groups','inbounds':'inbounds','tls':'tls',
+RESOURCES={'clients':'clients','groups':'client_groups','plans':'client_plans','inbounds':'inbounds','tls':'tls',
  'dns/servers':'dns_servers','dns/rules':'dns_rules','rule-sets':'rule_sets','routing/rules':'route_rules',
  'outbounds':'outbounds','endpoints':'endpoints','services':'services','certificate-providers':'certificate_providers',
  'http-clients':'http_clients','network-namespaces':'network_namespaces'}
 OPTIONS=('log','dns','ntp','certificate','route','experimental')
-SECRET_NAMES={'password','passwords','uuid','token','tokens','auth','auth_str','authorization','cookie','headers','key','private_key',
+SECRET_NAMES={'psk','snell_psk','password','passwords','uuid','token','tokens','auth','auth_str','authorization','cookie','headers','key','private_key',
               'private_keys','secret_key','preshared_key','pre_shared_key','license','secret','access_key_secret','api_key','api_token','mac_key','client_secret',
               'account_key','auth_key','client_key','client_key_password','private_key_passphrase','mca_key','mca_key_password',
               'origin_ca_key','static_key','submission_key','userkey','security_token','zone_token'}
@@ -60,7 +60,7 @@ def openapi():
                              ('/panel/access','Panel and subscription entry settings','read'),('/operations/{id}','Update or access-change progress','read')]:
         add(path,'get',label,scope)
     for resource,collection in RESOURCES.items():
-        permission='clients:write' if collection in ('clients','client_groups') else 'config:write'
+        permission='clients:write' if collection in ('clients','client_groups','client_plans') else 'config:write'
         add('/'+resource,'get','List '+resource+' (limit, offset; clients also support search, group, tag and status)','read')
         paths['/'+resource]['get']['parameters']=[{'name':name,'in':'query','schema':{'type':'integer' if name in ('limit','offset') else 'string'}} for name in ['limit','offset']+(['search','group','tag','status'] if collection=='clients' else [])]
         add('/'+resource,'post','Create '+collection.rstrip('s'),permission,True)
@@ -221,7 +221,7 @@ class API:
                            status=='limited' and r.get('quota_bytes',0)>0 and sum(totals.get(r['id'],{}).values())>=r['quota_bytes'])]
                 limit=int(query.get('limit',['50'])[0]);offset=int(query.get('offset',['0'])[0]);require(1<=limit<=250 and offset>=0,'Use limit 1–250 and a nonnegative offset')
                 return 200,{'data':visible(rows[offset:offset+limit],secret),'pagination':{'total':len(rows),'limit':limit,'offset':offset},'revision':state['revision']}
-            self.need('clients:write' if collection in ('clients','client_groups') else 'config:write')
+            self.need('clients:write' if collection in ('clients','client_groups','client_plans') else 'config:write')
             data=self.body(method);revision=self.revision(data,state)
             if method=='DELETE' and suffix:
                 status,result=self.h.mutate('/api/delete',{'revision':revision,'collection':collection,'id':suffix})
@@ -230,7 +230,7 @@ class API:
             patch={k:v for k,v in data.items() if k!='revision'}
             require('id' not in patch,'Record IDs cannot be set or changed')
             if collection=='clients':
-                require(set(patch)<={'name','note','enabled','quota_bytes','expires_at','inbound_ids','group_ids','tags','email','telegram_id'},'Unsupported client field')
+                require(set(patch)<={'name','note','enabled','activation_days','reset_days','quota_bytes','expires_at','inbound_ids','group_ids','tags','email','telegram_id'},'Unsupported client field')
             if collection=='client_groups':require(set(patch)<={'name','description'},'Unsupported group field')
             record=merge_patch(row,patch) if row else patch
             if collection in native.EXTRA_COLLECTIONS or collection in ('dns_servers','dns_rules','rule_sets') or collection=='inbounds' and 'config' in record:

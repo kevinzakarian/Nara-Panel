@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import __version__, options
 from .config import COLLECTIONS, build_config, client_config, eligible, host, normalize_dns_record, require, validate
 from . import native, warp, security, clients, notifications, accounts, api_keys, rest, traffic, portable, client_links, migration, destination_import, client_portal, client_delivery
-from . import core_update, probes
+from . import core_update, probes, plans, subscriptions
 from .updates import UpdateChecker
 from .runtime import Metrics, atomic_write
 from .store import password_matches
@@ -275,7 +275,14 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 usage = totals.get(client["id"], {})
                 from .config import expiry
                 info = "upload={}; download={}; total={}; expire={}".format(usage.get("upload", 0), usage.get("download", 0), live_client["quota_bytes"], int(expiry(live_client.get("expires_at"))))
-                return self.send(200, result, headers={"Subscription-Userinfo": info, "Profile-Update-Interval": "6"})
+                formats = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("format", ["json"])
+                if len(formats) != 1:
+                    return self.send(400, {"error":"Choose one subscription format"})
+                kind = subscriptions.choose(formats[0].lower(), self.headers.get("User-Agent", ""))
+                result, mime = subscriptions.render(kind, result, active, live_client, totals)
+                if result is None:
+                    return self.send(406, {"error":"No compatible profile in this format. Use Sing-box JSON."})
+                return self.send(200, result, mime, headers={"Subscription-Userinfo": info, "Profile-Update-Interval": "6", "Vary":"User-Agent"})
             if role == "subscription":
                 return self.send(404, {"error": "Not found"})
             if path.startswith('/api/v1/'):
@@ -639,6 +646,8 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 elif path == "/api/clients-bulk-create":
                     created = (clients.prepared(store, state, data, getattr(self, 'api_identity', self.cookie_token()), 'create')['rows']
                                if data.get('preview_id') else clients.plan_create(state, data))
+                    for client in created:
+                        plans.configure(client, {}, time.time())
                     state["clients"].extend(created)
                 elif path == "/api/clients-bulk-action":
                     plan = (clients.prepared(store, state, data, getattr(self, 'api_identity', self.cookie_token()), 'action')['data']
@@ -662,8 +671,11 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                         if collection == "clients": affected = [r for r in state[collection] if r["id"] == data.get("id")]
                         state[collection] = [r for r in state[collection] if r["id"] != data.get("id")]
                         if collection == "client_groups":
-                            for client in state["clients"]:
+                            for client in state["clients"] + state["client_plans"]:
                                 client["group_ids"] = [value for value in client.get("group_ids", []) if value != data.get("id")]
+                        if collection == "inbounds":
+                            for plan in state["client_plans"]:
+                                plan["inbound_ids"] = [i for i in plan.get("inbound_ids", []) if i != data.get("id")]
                     else:
                         record = data["record"]
                         require(isinstance(record, dict), "Invalid record")
@@ -695,6 +707,11 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                             if collection == "inbounds":
                                 row["port"] = row["config"].get("listen_port", 0)
                                 row["listen"] = row["config"].get("listen", "")
+                        if collection == "inbounds":
+                            if row.get("mode") != "native" and row.get("type") == "snell":
+                                row["snell_psk"] = existing.get("snell_psk") or secrets.token_urlsafe(32)
+                            else:
+                                row.pop("snell_psk", None)
                         if collection == 'client_groups' and isinstance(row.get('name'), str): row['name'] = row['name'].strip()
                         if collection == "clients":
                             if isinstance(row.get('name'), str): row['name'] = row['name'].strip()
@@ -702,6 +719,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                                 row.setdefault(key, value)
                             if not row.get("name"):
                                 row["name"] = clients.random_name(c["name"] for c in state["clients"])
+                            plans.configure(row, existing, time.time())
                             row["uuid"] = existing.get("uuid") or str(uuid.uuid4())
                             row["password"] = existing.get("password") or secrets.token_urlsafe(24)
                             row["token"] = existing.get("token") or secrets.token_urlsafe(32)

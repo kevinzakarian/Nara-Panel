@@ -24,6 +24,8 @@ QUIC = [field("idle_timeout", "Idle timeout", hint="For example 30s; blank uses 
         field("initial_packet_size", "Initial packet size", "number", minimum=1200, maximum=65527),
         field("disable_path_mtu_discovery", "Disable path MTU discovery", "checkbox")]
 SERVER = {
+    "snell": [choice("version", "Snell server version", ["6", "5"], default="6",
+                     hint="Version 5 uses a version 4 client. Version 6 requires a version 6 client.")],
     "vless": [choice("flow", "VLESS flow", ["", "xtls-rprx-vision"], hint="Vision requires TLS 1.3 over plain TCP and cannot use multiplex.")],
     "vmess": [field("alter_id", "Alter ID", "number", minimum=0, maximum=1, hint="0 uses AEAD (recommended); 1 enables the legacy protocol.")],
     "trojan": [field("fallback.server", "Fallback server", hint="Optional destination for unauthenticated TLS traffic"),
@@ -50,6 +52,7 @@ SERVER = {
     "anytls": [field("padding_scheme", "Padding scheme", "lines", default=ANYTLS_PADDING, hint="The official AnyTLS padding is filled in automatically. Keep it unless you need a custom scheme.")]
 }
 CLIENT = {
+    "snell": [field("reuse", "Reuse connections", "checkbox")],
     "vless": [choice("packet_encoding", "UDP packet encoding", ["", "xudp", "packetaddr"])],
     "vmess": [choice("security", "Encryption", ["auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero"]),
               field("global_padding", "Global padding", "checkbox"),
@@ -221,6 +224,8 @@ def validate_destination(dest):
 
 def server_options(i):
     result = {k: copy.deepcopy(v) for k, v in i.get("server_options", {}).items() if k not in ("flow", "alter_id")}
+    if i.get("type") == "snell":
+        result.update(version=int(result.get("version", 6)), psk=i["snell_psk"])
     if i.get("type") == "anytls" and not result.get("padding_scheme"):
         result["padding_scheme"] = ANYTLS_PADDING.copy()
     return result
@@ -228,6 +233,8 @@ def server_options(i):
 
 def client_options(i):
     s = i.get("server_options", {})
+    if i["type"] == "snell":
+        return {"version": 4 if s.get("version") == "5" else 6, "psk": i["snell_psk"], **copy.deepcopy(i.get("client_options", {}))}
     both = {"vless": ("flow",), "vmess": ("alter_id",), "trojan": (),
             "hysteria2": ("obfs", "bbr_profile"),
             "tuic": ("congestion_control", "zero_rtt_handshake", "heartbeat"), "anytls": ()}

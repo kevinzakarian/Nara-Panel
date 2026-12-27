@@ -27,6 +27,18 @@ class RestTests(unittest.TestCase):
             return original(state,**kwargs)
         self.runtime.apply.side_effect=apply
 
+    def test_plans_use_client_scope_and_preserve_existing_clients(self):
+        self.seed()
+        old=self.store.get('state')['clients']
+        data={'revision':0,'name':'Trial','activation_days':7,'reset_days':3,'inbound_ids':['in1']}
+        self.assertEqual(self.call('POST','plans',data,self.key(['read']))[0],403)
+        key=self.key(['read','clients:write'])
+        status,result,_=self.call('POST','plans',data,key)
+        self.assertEqual(status,201,result)
+        self.assertEqual(self.call('GET','plans',key=key)[1]['data'][0]['reset_days'],3)
+        self.assertEqual(self.call('DELETE','plans/'+result['data']['id'],{'revision':1},key)[0],200)
+        self.assertEqual(old,self.store.get('state')['clients'])
+
     def test_bearer_is_required_even_with_a_valid_browser_session(self):
         self.login();self.assertEqual(self.call('GET','status')[0],401)
         key=self.key(['read']);self.assertEqual(self.call('GET','status',key=key)[0],200)

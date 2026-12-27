@@ -551,6 +551,40 @@ class CoreTests(unittest.TestCase):
         self.assertEqual(api('GET','/configs')['mode'],'Direct')
         self.assertEqual(api('GET','/proxies/'+config['route']['final'])['now'],'backup')
 
+    def test_first_use_exhaustion_and_automatic_quota_reactivation(self):
+        from nara.config import client_config, expiry
+        from nara.plans import stamp
+        state=self.proxy_state("vless", self.profile)
+        state["settings"]["block_private"]=False
+        state["clients"][0].update(activation_days=30,reset_days=7,quota_bytes=1000)
+        self.runtime.apply(state,save=True)
+        client_config(state,state["clients"][0],{})
+        self.runtime.collect()
+        self.assertNotIn("activated_at",self.store.get("state")["clients"][0])
+        self.transfer(state)
+        live=self.store.get("state")["clients"][0]
+        self.assertAlmostEqual(expiry(live["expires_at"])-expiry(live["activated_at"]),30*86400,places=4)
+        self.runtime.enforce_limits()
+        self.assertNotIn("client-user1",self.runtime._eligible_clients)
+        self.runtime.active["clients"][0]["next_reset_at"]=stamp(time.time()-1)
+        self.runtime.collect()
+        self.runtime.enforce_limits()
+        self.assertIn("client-user1",self.runtime._eligible_clients)
+        self.assertEqual(self.store.get("state")["clients"][0]["expires_at"],live["expires_at"])
+        self.assertNotIn("user1",self.store.totals())
+
+    def test_managed_snell_versions_transfer_and_account(self):
+        for version in ("5","6"):
+            with self.subTest(version=version):
+                state=self.proxy_state("snell",None)
+                state["inbounds"][0].update(snell_psk="test-shared-key-for-managed-snell",server_options={"version":version})
+                state["settings"]["block_private"]=False
+                self.runtime.apply(state)
+                before=self.store.totals().get("user1",{}).get("download",0)
+                self.transfer(state)
+                self.assertGreater(self.store.totals()["user1"]["download"],before+1000)
+                self.runtime.stop()
+
     def test_all_protocols_transfer_and_account(self):
         for protocol in ("vless", "vmess", "trojan", "hysteria2", "tuic", "anytls"):
             with self.subTest(protocol=protocol):

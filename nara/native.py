@@ -107,7 +107,7 @@ def validate_record(collection, row):
                 raise ValueError("Configure authentication or explicitly allow unauthenticated access for this standalone listener")
 
 
-SECRET_FIELDS = {"key", "client_key", "static_key", "private_key", "private_keys", "secret_key", "preshared_key", "pre_shared_key"}
+SECRET_FIELDS = {"snell_psk", "key", "client_key", "static_key", "private_key", "private_keys", "secret_key", "preshared_key", "pre_shared_key"}
 
 
 def _secret(key, value, parent):

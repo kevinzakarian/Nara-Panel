@@ -101,7 +101,7 @@ async function load(silent=false) {
   if(silent&&state&&dashboard){
    const next=await api('dashboard');if(session!==csrf)return;
    let model=state;
-   if(next.core.active_revision!==null&&next.core.active_revision!==state.revision){model=await api('state');if(session!==csrf)return;}
+   if(next.core.active_revision!==null&&(next.core.active_revision!==state.revision||next.core.policy_updated!==(state.policy_updated??null)&&next.core.policy_updated!=null)){model=await api('state');if(session!==csrf)return;}
    state=model;dashboard=next;
   }else {const values=await Promise.all([api('state'),api('dashboard'),api('access')]);if(session!==csrf)return;[state,dashboard,accessSettings]=values;}
   if(typeof NaraTheme!=='undefined'&&(!silent||page!=='settings'))NaraTheme.apply(state.settings,true);
@@ -394,7 +394,7 @@ function editInbound(item={}) {
   const d=Object.fromEntries(new FormData(form)),p=d.type;
   if(!choices.includes(p))throw new Error('Choose a protocol first.');
   const serverFields=[...optionSchema.server[p],...(['hysteria2','tuic'].includes(p)?optionSchema.quic:[])];
-  await saveRecord('inbounds',{id:item.id,mode:'managed',tag:d.tag,type:p,extra_options:extraServer?.value()||{},extra_client_options:extraClient?.value()||{},port:Number(d.port),public_port:Number(d.public_port)||0,listen:d.listen,tls_id:d.tls_id,transport:d.transport||'tcp',path:d.path,enabled:form.elements.enabled.checked,
+  await saveRecord('inbounds',{id:item.id,mode:'managed',tag:d.tag,type:p,extra_options:extraServer?.value()||{},extra_client_options:extraClient?.value()||{},port:Number(d.port),public_port:Number(d.public_port)||0,listen:d.listen,tls_id:d.tls_id||'',transport:d.transport||'tcp',path:d.path,enabled:form.elements.enabled.checked,
    server_options:readOptions(form,'server',serverFields),client_options:readOptions(form,'client',optionSchema.client[p]),listen_options:readOptions(form,'listen',optionSchema.listen),multiplex:readOptions(form,'multiplex',optionSchema.multiplex),transport_options:readOptions(form,'transport',optionSchema.transport[d.transport||'tcp'])});
  });
  let extraServer,extraClient;
@@ -417,7 +417,9 @@ function editInbound(item={}) {
   for(const key of ['protocol','connection','advanced'])$(`[data-inbound-tab=${key}]`,form).hidden=!p;
   if(!p)return;
   const values=p===item.type?item.server_options||{}:{},client=p===item.type?item.client_options||{}:{};
-  const quic=['hysteria2','tuic'].includes(p),restricted=quic||p==='anytls';
+  const quic=['hysteria2','tuic'].includes(p),restricted=quic||p==='anytls'||p==='snell';
+  form.elements.tls_id.disabled=p==='snell';
+  if(p==='snell')form.elements.tls_id.value='';
   $('[data-inbound-tab=connection]',form).hidden=restricted;
   if(restricted)transportInput.value='tcp';
   transportInput.disabled=restricted;transportInput.closest('label').hidden=restricted;
@@ -431,8 +433,10 @@ function editInbound(item={}) {
   const filtered=(schema,omit)=>({type:'object',properties:Object.fromEntries(Object.entries(schema.properties||{}).filter(([key])=>!omit.includes(key)))});
   const keys=fields=>fields.filter(f=>!f.key.includes('.')).map(f=>f.key);
   const sharedServer=['type','tag','listen','listen_port','users',...keys([...optionSchema.listen,...optionSchema.server[p],...(quic?optionSchema.quic:[])])];
+  if(p==='snell')sharedServer.push('psk');
   if(!restricted)sharedServer.push('transport','multiplex');
   const sharedClient=['type','tag','server','server_port','uuid','password','transport','multiplex',...keys(optionSchema.client[p])];
+  if(p==='snell')sharedClient.push('psk','version','userkey');
   function mountExtra(id,schema,omit,stored,scope){
    const shared=Object.fromEntries(Object.entries(stored).filter(([key])=>omit.includes(key)));
    const editable=Object.fromEntries(Object.entries(stored).filter(([key])=>!omit.includes(key)));
@@ -692,7 +696,7 @@ function subscriptionURL(client) {
 const clientShareData=new Map();
 function subscriptionPayload(client,format='sing-box') {
  const url=subscriptionURL(client);
- if(format==='json')return url+'?format=json';
+ if(['json','auto','clash','mihomo','happ'].includes(format))return url+'?format='+format;
  const access=clientShareData.get(client.id);if(format==='portal'&&access?.portal_url)return access.portal_url;
  if(format.startsWith('config:')){const link=access?.links?.[Number(format.slice(7))];if(link)return link.url;}
  if(format==='sing-box')return 'sing-box://import-remote-profile?url='+encodeURIComponent(url)+'#'+encodeURIComponent(client.name||'Nara');
@@ -705,8 +709,8 @@ function subscriptionShare(client,format='sing-box') {
  catch { qr='<p class="note">This link is too long for a QR code. Copy the subscription link below.</p>'; }
  const display=format==='sing-box'?'sing-box://import-remote-profile?url='+subscriptionURL(client)+'#'+(client.name||'Nara'):sub;
  const link=format==='sing-box'?`<a class="subscription-url subscription-import" dir="ltr" href="${e(sub)}">${e(display)}</a>`:`<div class="subscription-url" dir="ltr">${e(display)}</div>`;
- const help=format==='portal'?'Give this private page to the account owner to view their usage, service time, all connection links and QR codes.':format.startsWith('config:')?'Individual proxy configuration. For settings that do not fit a connection URI, use the full JSON subscription.':format==='sing-box'?'Scan with the official Sing-box app or use Copy import link to copy it in the app’s format.':'For clients that accept a Sing-box JSON subscription URL. You can also paste this URL into a remote profile.';
- return `<div class="subscription-share" data-client-id="${e(client.id)}">${qr}<div class="subscription-access"><label>Connection format<select class="subscription-format" aria-label="Connection format"><option value="sing-box"${format==='sing-box'?' selected':''}>Sing-box app (recommended)</option><option value="json"${format==='json'?' selected':''}>JSON subscription URL</option>${(clientShareData.get(client.id)?.links||[]).map((link,index)=>`<option value="config:${index}" ${format==='config:'+index?'selected':''}>Configuration Link${(clientShareData.get(client.id)?.links||[]).length>1?' · '+e(link.name):''}</option>`).join('')}${clientShareData.get(client.id)?.portal_url?`<option value="portal" ${format==='portal'?'selected':''}>Private service page · all links & usage</option>`:''}</select></label><p class="note">${help}</p>${link}<div class="inline-buttons">${btn(format==='sing-box'?'Copy import link':'Copy link','copy-sub','code','sm',`data-id="${e(client.id)}"`)}${qrReady?btn('Download QR','download-qr','qr','sm',`data-id="${e(client.id)}"`):''}${btn('Download config','export','download','sm',`data-id="${e(client.id)}"`)}</div></div></div>`;
+ const help=format==='auto'?'Detect the requesting app from its User-Agent. Unknown apps receive Sing-box JSON.':['clash','mihomo','happ'].includes(format)?'Only compatible configurations are included. Use Sing-box JSON for Snell or unsupported settings.':format==='portal'?'Give this private page to the account owner to view their usage, service time, all connection links and QR codes.':format.startsWith('config:')?'Individual proxy configuration. For settings that do not fit a connection URI, use the full JSON subscription.':format==='sing-box'?'Scan with the official Sing-box app or use Copy import link to copy it in the app’s format.':'For clients that accept a Sing-box JSON subscription URL. You can also paste this URL into a remote profile.';
+ return `<div class="subscription-share" data-client-id="${e(client.id)}">${qr}<div class="subscription-access"><label>Connection format<select class="subscription-format" aria-label="Connection format"><option value="sing-box"${format==='sing-box'?' selected':''}>Sing-box app (recommended)</option><option value="json"${format==='json'?' selected':''}>JSON subscription URL</option>${(clientShareData.get(client.id)?.links||[]).map((link,index)=>`<option value="config:${index}" ${format==='config:'+index?'selected':''}>Configuration Link${(clientShareData.get(client.id)?.links||[]).length>1?' · '+e(link.name):''}</option>`).join('')}${clientShareData.get(client.id)?.portal_url?`<option value="portal" ${format==='portal'?'selected':''}>Private service page · all links & usage</option>`:''}${[['auto','Automatic · User-Agent'],['clash','Clash · classic'],['mihomo','Mihomo / Clash Meta'],['happ','Happ']].map(([key,label])=>`<option value="${key}" ${format===key?'selected':''}>${label}</option>`).join('')}</select></label><p class="note">${help}</p>${link}<div class="inline-buttons">${btn(format==='sing-box'?'Copy import link':'Copy link','copy-sub','code','sm',`data-id="${e(client.id)}"`)}${qrReady?btn('Download QR','download-qr','qr','sm',`data-id="${e(client.id)}"`):''}${btn('Download config','export','download','sm',`data-id="${e(client.id)}"`)}</div></div></div>`;
 }
 function changeSubscriptionFormat(target) {
  const share=target.closest('.subscription-share'),client=state.clients.find(c=>c.id===share.dataset.clientId);
@@ -756,7 +760,7 @@ async function downloadQR(client,format='sing-box') {
 async function details(id) {
  const session=csrf,access=await api('client-links/'+encodeURIComponent(id));if(session!==csrf)return;clientShareData.set(id,access);
  const c=state.clients.find(x=>x.id===id);const usage=dashboard.totals[c.id]||{};
- openModal(e(c.name),'Account details and connection access',`<div class="detail-stats"><div><small>Total usage</small><b>${e(size(total(c)))}</b></div><div><small>Remaining traffic</small><b>${c.quota_bytes?e(size(Math.max(0,c.quota_bytes-total(c)))):'∞'}</b></div><div><small>Account status</small><b>${badge(...status(c))}</b></div></div>${info('Upload / download',`<span class="mono">${e(size(usage.upload||0))} / ${e(size(usage.download||0))}</span>`)}${info('Expires',date(c.expires_at))}${info('UUID',`<span class="mono">${e(c.uuid)}</span>`)}${info('Inbounds',c.inbound_ids.map(id=>e(state.inbounds.find(i=>i.id===id)?.tag||id)).join(', '))}<div class="inline-buttons section-gap">${btn('Traffic history','insights-chart','traffic','sm',`data-kind="client" data-id="${e(c.id)}"`)}</div><br><h3>Connection links & QR</h3>${subscriptionShare(c)}<p class="note">Exports use the active configuration. Keep this subscription link private: it contains account credentials.</p><div class="destructive-zone">${btn('Reset usage','reset-traffic','refresh','sm',`data-id="${id}"`)}${btn('Rotate subscription link','rotate-token','key','sm',`data-id="${id}"`)}${access.telegram_paired?btn('Disconnect Telegram','delivery-unpair','notifications','sm',`data-id="${id}"`):''}</div>`);
+ openModal(e(c.name),'Account details and connection access',`<div class="detail-stats"><div><small>Total usage</small><b>${e(size(total(c)))}</b></div><div><small>Remaining traffic</small><b>${c.quota_bytes?e(size(Math.max(0,c.quota_bytes-total(c)))):'∞'}</b></div><div><small>Account status</small><b>${badge(...status(c))}</b></div></div>${info('Upload / download',`<span class="mono">${e(size(usage.upload||0))} / ${e(size(usage.download||0))}</span>`)}${info('Expires',c.activation_days&&!c.activated_at?e(c.activation_days+' days from first traffic'):date(c.expires_at))}${c.activated_at?info('First traffic',date(c.activated_at)):''}${c.reset_days?info('Next quota reset',c.next_reset_at?date(c.next_reset_at):e(c.reset_days+' days from first traffic')):''}${info('UUID',`<span class="mono">${e(c.uuid)}</span>`)}${info('Inbounds',c.inbound_ids.map(id=>e(state.inbounds.find(i=>i.id===id)?.tag||id)).join(', '))}<div class="inline-buttons section-gap">${btn('Traffic history','insights-chart','traffic','sm',`data-kind="client" data-id="${e(c.id)}"`)}</div><br><h3>Connection links & QR</h3>${subscriptionShare(c)}<p class="note">Exports use the active configuration. Keep this subscription link private: it contains account credentials.</p><div class="destructive-zone">${btn('Reset usage','reset-traffic','refresh','sm',`data-id="${id}"`)}${btn('Rotate subscription link','rotate-token','key','sm',`data-id="${id}"`)}${access.telegram_paired?btn('Disconnect Telegram','delivery-unpair','notifications','sm',`data-id="${id}"`):''}</div>`);
 }
 function confirmAction(title,text,run,label='Confirm') {openModal(title,'',`<p class="confirm-text">${e(text)}</p>`,run,label);}
 async function handle(action,target) {

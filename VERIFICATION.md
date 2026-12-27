@@ -1,4 +1,10 @@
-# NARA Panel 1.14.11.2 verification
+# NARA Panel 1.14.11.3 verification
+
+The Linux release checks cover managed Snell 5 and 6 transfers and per-client counters, delayed activation with a real client, quota exhaustion and recovery, schedule persistence and rollback, template CRUD and permissions, subscription auto-detection, token revocation, QR payloads and bulk defaults. The pinned core remains Sing-box 1.14.11.
+
+On Ubuntu ARM64, Mihomo v1.19.36 accepted generated classic Clash and Mihomo YAML in configuration-test mode. Happ coverage checks the subscription response and decoded URI content. No device-level Happ test was performed.
+
+## Previous release 1.14.11.2
 
 The release gate is the [Linux build and test workflow](https://github.com/kevinzakarian/Nara-Panel/actions/workflows/core-release.yml) on Ubuntu amd64 and arm64 plus [prebuilt installation and migration checks](https://github.com/kevinzakarian/Nara-Panel/actions/workflows/verify-prebuilt.yml) for the same revision. The compatible core remains 1.14.11.
 

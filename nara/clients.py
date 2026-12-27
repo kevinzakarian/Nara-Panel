@@ -47,7 +47,7 @@ def plan_create(state, data):
     start=data.get('start',1);integer(start,0,100000000,'Starting number')
     defaults=data.get('defaults',{})
     require(isinstance(defaults,dict),'Client defaults must be an object')
-    allowed={'quota_bytes','expires_at','enabled','inbound_ids','group_ids','tags','note'}
+    allowed={'activation_days','reset_days','quota_bytes','expires_at','enabled','inbound_ids','group_ids','tags','note'}
     require(set(defaults)<=allowed,'Unsupported client default')
     groups={row['id']:row['name'] for row in state.get('client_groups',[])}
     group=', '.join(groups.get(value,'') for value in defaults.get('group_ids',[]))
@@ -81,8 +81,15 @@ def plan_action(state,data,totals):
         elif action=='quota_set':row['quota_bytes']=value
         elif action=='quota_add' and row.get('quota_bytes'):row['quota_bytes']+=value
         elif action=='quota_subtract' and row.get('quota_bytes'):row['quota_bytes']=max(1,row['quota_bytes']-value)
-        elif action=='expiry_set':row['expires_at']=value or ''
+        elif action=='expiry_set':
+            if row.get('reset_days') and not row.get('next_reset_at'):
+                row['next_reset_at']=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(days=row['reset_days'])).isoformat()
+            row['expires_at']=value or ''
+            row.pop('activation_days',None)
+            row.pop('activated_at',None)
         elif action in ('expiry_extend','expiry_shorten') and row.get('expires_at'):
+            row.pop('activation_days',None)
+            row.pop('activated_at',None)
             before=dt.datetime.fromtimestamp(expiry(row['expires_at']),dt.timezone.utc)
             row['expires_at']=(before+dt.timedelta(days=value*(1 if action=='expiry_extend' else -1))).isoformat()
         elif action=='groups_set':row['group_ids']=value.copy()
@@ -114,7 +121,7 @@ def preview(store,state,data,actor,kind):
             if json.loads(value).get('expires',0)<=now:db.execute('DELETE FROM kv WHERE key=?',(key,))
         db.execute('INSERT INTO kv VALUES(?,?)',('bulk-preview:'+ident,json.dumps(payload)))
     return {'preview_id':ident,'count':len(rows),'examples':[{'name':r['name'],'quota_bytes':r.get('quota_bytes',0),
-            'expires_at':r.get('expires_at',''),'enabled':r.get('enabled',True)} for r in rows[:10]],'expires_in':600}
+            'activation_days':r.get('activation_days',0),'reset_days':r.get('reset_days',0),'expires_at':r.get('expires_at',''),'enabled':r.get('enabled',True)} for r in rows[:10]],'expires_in':600}
 
 
 def prepared(store,state,data,actor,kind):

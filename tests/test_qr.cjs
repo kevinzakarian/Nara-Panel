@@ -194,5 +194,13 @@ test('official profile names are encoded as text and unknown formats are rejecte
  const markup=context.subscriptionShare(context.client);
  assert.ok(!markup.includes('<img'));
  assert.equal(decodeURIComponent(new URL(decode(markup)).hash.slice(1)),context.client.name);
- assert.throws(()=>context.subscriptionPayload(context.client,'clash'),/Unsupported subscription format/);
+ assert.throws(()=>context.subscriptionPayload(context.client,'unknown'),/Unsupported subscription format/);
+});
+test('portable format QR codes preserve the original subscription path and token',()=>{
+ context.client={id:'example',token,name:'Test'};
+ vm.runInContext("state={settings:{subscription_url:'https://sub.example.org/SecretPath/'}}",context);
+ for(const format of ['clash','mihomo','happ','auto']){
+  const url='https://sub.example.org/SecretPath/'+token+'?format='+format;
+  assert.equal(decode(context.subscriptionShare(context.client,format)),url);
+ }
 });

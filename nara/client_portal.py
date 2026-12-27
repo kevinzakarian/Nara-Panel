@@ -31,7 +31,10 @@ def data(state, access, current, client, totals):
     profile_url=client_links.subscription_base(state,access,current)+'/'+quote(client['token'],safe='')
     links=[{'name':'Sing-box app · remote profile','protocol':'subscription','url':'sing-box://import-remote-profile?url='+quote(profile_url,safe='')+'#'+quote(client['name'],safe='')},
            {'name':'JSON subscription URL','protocol':'json','url':profile_url+'?format=json'},*client_links.links(state,client,totals)]
-    return {'name':client['name'],'status':status,'enabled':eligible(client,totals),'upload':upload,'download':download,'used':used,
+    from .subscriptions import FORMATS
+    links.extend({"name":title+" subscription", "protocol":"format", "url":profile_url+"?format="+key} for key,title in FORMATS.items())
+    return {'activation_days':client.get('activation_days',0), 'next_reset_at':client.get('next_reset_at'),
+            'name':client['name'],'status':status,'enabled':eligible(client,totals),'upload':upload,'download':download,'used':used,
             'quota':quota,'remaining':max(0,quota-used) if quota else None,'expires_at':end or None,
             'remaining_seconds':max(0,end-now) if end else None,'links':links,'portal_url':url(state,access,current,client)}
 

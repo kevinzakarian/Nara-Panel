@@ -12,7 +12,7 @@ import threading
 import time
 import tempfile
 from pathlib import Path
-from . import probes
+from . import probes, plans
 from . import stats, presence
 from .config import build_config, client_config, eligible, initial_state, require, validate
 
@@ -144,7 +144,7 @@ class Runtime:
                 elif parts[0] == 'inbound' and parts[1] in inbound_ids:
                     inbound_deltas.append((inbound_ids[parts[1]], direction, value - previous))
         zone = (self.active or {}).get("settings", {}).get("time_zone", "UTC")
-        self.store.add_traffic(deltas, inbound_deltas, zone=zone)
+        self.store.add_traffic(deltas, inbound_deltas, zone=zone, active=self.active if self.started else None)
         self.baseline = counters
         self.last_stats = time.time()
         self.stats_error = ""
@@ -323,6 +323,8 @@ class Runtime:
                     for client_id in reset_client if isinstance(reset_client, list) else [reset_client]:
                         totals[client_id] = {"upload": 0, "download": 0}
                 return totals
+            if restore is None:
+                plans.reconcile(state, self.active)
             generation, config = self.prepare(state, usage())
             old = self.generation
             was_running = self.running
@@ -342,6 +344,8 @@ class Runtime:
                     return {"running": True, "inbounds": sum(row.get("tag") != probes.INBOUND for row in config["inbounds"]), "restarted": False}
             self.stop()
             try:
+                if restore is None:
+                    plans.reconcile(state, self.active)
                 # Final counters can cross a quota boundary while validation runs.
                 config = self.with_presence(build_config(state, usage(), generation, self.stats_port))
                 atomic_write(generation / "config.json", json.dumps(config, indent=2))
@@ -414,6 +418,7 @@ class Runtime:
 
     def status(self):
         return {"running": self.running, "version": self.version(), "tags": self.build_info()["tags"], "started": self.started,
+                "policy_updated": (self.active or {}).get("policy_updated"),
                 "active_revision": self.active.get("revision") if self.active else None,
                 "last_stats": self.last_stats, "stats_error": self.stats_error, "presence": self.presence_status(),
                 "error": self.error, "stats_port": self.stats_port}
@@ -422,6 +427,7 @@ class Runtime:
         with self.lock:
             if self.store.get("autostart") and self.active:
                 try:
+                    self.store.add_traffic([], active=self.active)
                     self.apply(self.active)
                 except Exception as exc:
                     self.error = str(exc)

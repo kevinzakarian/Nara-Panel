@@ -142,13 +142,24 @@ class Store:
         with self.connect() as db:
             return {r[0]: {"upload": r[1], "download": r[2]} for r in db.execute("SELECT id,upload,download FROM traffic")}
 
-    def add_traffic(self, deltas, inbound_deltas=(), *, zone=None):
-        if not deltas and not inbound_deltas:
+    def add_traffic(self, deltas, inbound_deltas=(), *, zone=None, active=None):
+        from . import plans
+        now = time.time()
+        updates, resets = plans.changes(active, deltas, now)
+        if not deltas and not inbound_deltas and not updates:
             return
         from . import traffic, timezones
-        now = time.time()
         long_step = traffic.history_step(now, zone or timezones.name(self.get('state')))
         with self.connect() as db:
+            if updates:
+                db.execute("BEGIN IMMEDIATE")
+                for key in ("state", "active"):
+                    saved = db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+                    model = json.loads(saved[0]) if saved else None
+                    if model and model["revision"] == active["revision"]:
+                        plans.merge(model, updates, now)
+                        db.execute("UPDATE kv SET value=? WHERE key=?", (json.dumps(model), key))
+                db.executemany("DELETE FROM traffic WHERE id=?", [(ident,) for ident in resets])
             for client_id, direction, value in deltas:
                 if direction not in ("upload", "download") or value < 0:
                     raise ValueError("Invalid traffic counter")
@@ -169,6 +180,9 @@ class Store:
             if not row or now-float(row[0]) > 3600:
                 traffic.prune(db, now)
                 db.execute("INSERT OR REPLACE INTO kv VALUES('history_pruned',?)", (json.dumps(now),))
+
+        if updates:
+            plans.merge(active, updates, now)
 
     def session(self, raw):
         with self.connect() as db:

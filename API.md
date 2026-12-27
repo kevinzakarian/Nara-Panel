@@ -19,7 +19,7 @@ The shell examples assume an already-created key. Replace addresses and IDs with
 | Permission | Access |
 | --- | --- |
 | `read` | Status, metrics and configuration, with credentials hidden |
-| `clients:write` | Create/edit/delete clients and groups; bulk operations |
+| `clients:write` | Create/edit/delete clients, groups and plans; bulk operations |
 | `config:write` | Inbounds, TLS, DNS, routing, core options, WARP and other native records |
 | `core:control` | Check/start/stop the core and request a release check |
 | `panel:manage` | Queue a verified panel upgrade and change panel/subscription paths and ports |
@@ -43,7 +43,7 @@ These collection paths support `GET` (list) and `POST` (create); `/{id}` support
 
 | Path | Write permission |
 | --- | --- |
-| `/clients`, `/groups` | `clients:write` |
+| `/clients`, `/groups`, `/plans` | `clients:write` |
 | `/inbounds`, `/tls`, `/dns/servers`, `/dns/rules`, `/rule-sets`, `/routing/rules` | `config:write` |
 | `/outbounds`, `/endpoints`, `/services`, `/certificate-providers`, `/http-clients`, `/network-namespaces` | `config:write` |
 
@@ -51,7 +51,11 @@ Lists accept `limit` (1–250, default 50) and `offset` (default 0). Clients als
 
 POST/PATCH bodies contain the record fields directly, with an optional `revision`. IDs are assigned by NARA and cannot be changed. PATCH recursively merges objects, replaces arrays and removes a property when its value is null. Omitted credentials remain unchanged through the shared native editor. To remove a secret, use the property's explicit valid replacement supported by its schema. DELETE may have an empty body if If-Match is present. Deleting referenced resources is rejected; deleting a client group detaches its memberships and retains its clients.
 
-Client fields are `name`, `note`, `enabled`, `quota_bytes`, `expires_at`, `inbound_ids`, `group_ids` and `tags`. UUID/password/subscription credentials are generated securely. A blank/omitted name becomes ten random letters containing both cases. `quota_bytes: 0` means unlimited; empty expiry means no expiry. Use ISO 8601 with a timezone for timestamps. Groups have `name` and `description`. Each client supports up to 20 groups, 20 tags of 1–32 characters and a note up to 1000 characters. Group names are unique ignoring case.
+Plan templates accept `name`, `quota_bytes`, `activation_days`, `reset_days`, `inbound_ids`, `group_ids` and `tags`. Copy the desired defaults into a client request. Existing clients are independent of subsequent plan edits.
+
+`activation_days` starts validity on the first measured traffic. Set `expires_at` to an empty string for pending activation. `reset_days` resets only the current allowance at multiples of 24 hours. Each accepts a whole number from 0 (off) to 36500. The server owns `activated_at` and `next_reset_at`.
+
+Client fields are `activation_days`, `reset_days`, `name`, `note`, `enabled`, `quota_bytes`, `expires_at`, `inbound_ids`, `group_ids` and `tags`. UUID/password/subscription credentials are generated securely. A blank/omitted name becomes ten random letters containing both cases. `quota_bytes: 0` means unlimited; empty expiry means no expiry. Use ISO 8601 with a timezone for timestamps. Groups have `name` and `description`. Each client supports up to 20 groups, 20 tags of 1–32 characters and a note up to 1000 characters. Group names are unique ignoring case.
 
 ```sh
 curl --fail-with-body -X POST "$NARA_API/clients"   -H "Authorization: Bearer $NARA_KEY" -H 'Content-Type: application/json'   -H 'If-Match: "12"'   --data '{"inbound_ids":["INBOUND_ID"],"quota_bytes":10737418240,"tags":["monthly"]}'
