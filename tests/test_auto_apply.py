@@ -28,6 +28,19 @@ class AutoApplyTests(unittest.TestCase):
         self.runtime.stop()
         test_api.APITests.tearDown(self)
 
+    def test_destination_probe_uses_active_revision_without_restart(self):
+        state = self.seed()
+        process = self.runtime.process
+        body = {'revision':state['revision'], 'tag':'direct'}
+        with mock.patch('nara.probes.measure', return_value={'ip':'192.0.2.1'}) as measure:
+            for change in ({'timeout':99}, {'tag':'unknown'}, {'revision':-1}):
+                self.assertEqual(self.request('/api/test-destination',{**body,**change})[0],400)
+            measure.assert_not_called()
+            self.assertEqual(self.request('/api/test-destination',body)[1]['ip'],'192.0.2.1')
+            measure.assert_called_once_with(self.runtime.probe_port, self.runtime.probe_secret, 'direct', 10)
+        self.assertIs(process, self.runtime.process)
+        self.assertEqual(self.store.get('state')['revision'],state['revision'])
+
     def seed(self):
         state = example_state("vless", self_signed({"server_name": "127.0.0.1", "days": 1}))
         self.runtime.apply(state, save=True)
@@ -119,9 +132,13 @@ class AutoApplyTests(unittest.TestCase):
         self.assertEqual(result[0], 200, result[1])
         state = self.store.get('state')
         config = json.loads((self.runtime.generation/'config.json').read_text())
-        self.assertEqual(config['route']['rules'][0]['action'], 'hijack-dns')
-        self.assertEqual(config['route']['rules'][1], {'ip_is_private':True, 'action':'reject'})
-        self.assertEqual(config['route']['rules'][2:], [steps[i][1] for i in (3,4,5)])
+        rules = config['route']['rules']
+        self.assertEqual([r.get('outbound') for r in rules[:3]], ['direct', 'upstream', None])
+        self.assertTrue(all(r['inbound']=='__nara_probe' for r in rules[:3]))
+        self.assertEqual(rules[2]['action'],'reject')
+        self.assertEqual(rules[3]['action'], 'hijack-dns')
+        self.assertEqual(rules[4], {'ip_is_private':True, 'action':'reject'})
+        self.assertEqual(rules[5:], [steps[i][1] for i in (3,4,5)])
         self.assertEqual(config['route']['final'], 'upstream')
         self.assertEqual(self.runtime.active, state)
         self.assertTrue(self.runtime.running)

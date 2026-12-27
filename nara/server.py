@@ -20,7 +20,7 @@ from urllib.parse import urlsplit, parse_qs
 from . import __version__, options
 from .config import COLLECTIONS, build_config, client_config, eligible, host, normalize_dns_record, require, validate
 from . import native, warp, security, clients, notifications, accounts, api_keys, rest, traffic, portable, client_links, migration, destination_import, client_portal, client_delivery
-from . import core_update
+from . import core_update, probes
 from .updates import UpdateChecker
 from .runtime import Metrics, atomic_write
 from .store import password_matches
@@ -96,6 +96,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
     login_attempts = {}
     throttle_lock = threading.Lock()
     updates = UpdateChecker(store)
+    probe_slots = threading.BoundedSemaphore(4)
     warp_lock = threading.Lock()
     account_lock = threading.RLock()
     api_limits, api_limit_lock = {}, threading.Lock()
@@ -339,6 +340,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
             assets = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/themes.js": "themes.js", "/themes.css": "themes.css", "/style.css": "style.css", "/favicon.svg": "favicon.svg",
                       "/vendor/qrcodegen.js": "vendor/qrcodegen.js", "/subscription-qr.js": "subscription-qr.js", "/options.js": "options.js"}
             assets["/core-editor.js"] = "core-editor.js"
+            assets["/wireguard-import.js"] = "wireguard-import.js"
             assets["/dns-presets.js"] = "dns-presets.js"
             assets["/routing.js"] = "routing.js"
             assets["/dns-rules.js"] = "dns-rules.js"
@@ -495,6 +497,14 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 return self.send(200,{'csv':client_links.export(store,access,current,data.get('ids'))})
             if path=='/api/backup/preview':
                 return self.send(200,portable.preview(store,data.get('backup')))
+            if path == "/api/preview-route":
+                return self.send(200, probes.preview(store.get("state"), data))
+            if path == "/api/test-destination":
+                require(probe_slots.acquire(False), "Destination tests busy. Retry shortly.")
+                try:
+                    return self.send(200, probes.check(runtime, data))
+                finally:
+                    probe_slots.release()
             if path == "/api/warp":
                 return self.send(200, self.provision_warp(data))
             if path == "/api/check-updates":
@@ -658,10 +668,18 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                         record = data["record"]
                         require(isinstance(record, dict), "Invalid record")
                         existing = next((r for r in state[collection] if r["id"] == record.get("id")), {})
+                        source = existing
+                        if "clone_from" in record:
+                            require(not record.get("id") and isinstance(record.get("config"), dict) and collection in ("endpoints", "outbounds"),
+                                    "Invalid clone request")
+                            clone_id = record.pop("clone_from")
+                            source = next((r for r in state[collection] if r["id"] == clone_id), None)
+                            require(source and record.get("config", {}).get("type") == source.get("config", {}).get("type"),
+                                    "Clone source missing or type changed")
                         row = {**existing, **record}
                         for key in ("config", "extra_options", "extra_client_options"):
                             if key in record:
-                                row[key] = native.preserve_secrets(record[key], existing.get(key, {}))
+                                row[key] = native.preserve_secrets(record[key], source.get(key, {}))
                         row["id"] = existing.get("id") or uuid.uuid4().hex
                         if row.get("mode") == "native" or collection in native.EXTRA_COLLECTIONS:
                             row["mode"] = "native"
@@ -715,12 +733,20 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                 elif path == "/api/reorder-rules":
                     collection = data.get("collection", "dns_rules")
                     require(collection in ("dns_rules", "route_rules", "rule_sets"), "Invalid ordered collection")
-                    index = next((n for n, r in enumerate(state[collection]) if r["id"] == data.get("id")), None)
-                    direction = data.get("direction", "up")
-                    require(direction in ("up", "down"), "Invalid rule move direction")
-                    target = (index + (1 if direction == "down" else -1)) if index is not None else -1
-                    require(index is not None and 0 <= target < len(state[collection]), "Rule cannot be moved")
-                    state[collection][target], state[collection][index] = state[collection][index], state[collection][target]
+                    if "order" in data:
+                        order = data["order"]
+                        rows = {r["id"]: r for r in state[collection]}
+                        require(isinstance(order, list) and len(order) == len(rows)
+                                and all(isinstance(key, str) for key in order) and set(order) == rows.keys(),
+                                "Provide every rule exactly once")
+                        state[collection] = [rows[key] for key in order]
+                    else:
+                        index = next((n for n, r in enumerate(state[collection]) if r["id"] == data.get("id")), None)
+                        direction = data.get("direction", "up")
+                        require(direction in ("up", "down"), "Invalid rule move direction")
+                        target = (index + (1 if direction == "down" else -1)) if index is not None else -1
+                        require(index is not None and 0 <= target < len(state[collection]), "Rule cannot be moved")
+                        state[collection][target], state[collection][index] = state[collection][index], state[collection][target]
                 elif path in ("/api/reset-traffic", "/api/rotate-token"):
                     client = next((c for c in state["clients"] if c["id"] == data.get("id")), None)
                     require(client is not None, "Client not found")

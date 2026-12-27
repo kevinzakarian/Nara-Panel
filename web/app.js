@@ -20,6 +20,7 @@ const paths = {
  traffic:'M7 3v18 M3 17l4 4 4-4 M17 21V3 M13 7l4-4 4 4',
  download:'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5', edit:'m16 3 5 5-12 12-6 1 1-6z M13 6l5 5',
  qr:'M3 3h6v6H3z M15 3h6v6h-6z M3 15h6v6H3z M15 15h2v2h-2z M19 15h2v6h-6v-2 M5 5h2v2H5z M17 5h2v2h-2z M5 17h2v2H5z',
+ copy:'M8 8h13v13H8z M16 5V3H3v13h2',
  trash:'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
  search:'M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15 M16 16l5 5',
  check:'M5 12l4 4L19 6', code:'m8 5-6 7 6 7 M16 5l6 7-6 7 M14 3l-4 18',
@@ -527,7 +528,8 @@ function legacyCoreConfig(collection,row){
 }
 function renderCoreWorkspace(surface,tabs,selected){
  const options=!coreCatalog.collections[selected];
- const actions=options?btn('Edit '+coreLabels[selected],'core-options','edit','primary',`data-id="${selected}"`):btn('Add '+coreLabels[selected],'core-new','plus','primary',`data-collection="${selected}"`);
+ const actions=(selected==='endpoints'?btn('Import WireGuard .conf','import-wireguard','download')+btn('Import OpenVPN .ovpn','import-openvpn','download')+btn('Test all endpoints','route-test-endpoints','clock'):'')+
+   (options?btn('Edit '+coreLabels[selected],'core-options','edit','primary',`data-id="${selected}"`):btn('Add '+coreLabels[selected],'core-new','plus','primary',`data-collection="${selected}"`));
  return heading(actions)+pendingBanner()+`<div class="tabs core-tabs">${tabs.map(key=>`<button class="tab ${key===selected?'active':''}" data-action="core-tab" data-collection="${surface}" data-id="${key}">${coreLabels[key]}${Array.isArray(state[key])?' '+badge(num(state[key].length)):''}</button>`).join('')}</div>`+
  (options?`<section class="card"><div class="card-header"><div><h2>${coreLabels[selected]}</h2><p>Full Sing-box ${e(coreCatalog.version)} options</p></div></div><div class="card-body"><p class="note">${selected==='dns_options'?'Configure caching, optimistic responses, query timeouts, address preference, client subnet and the default resolver.':selected==='route_options'?'Set the default outbound, domain resolver, interfaces, network selection and process or neighbor discovery.':selected==='experimental'?'Configure the cache, Clash API and debugging. The panel manages its private V2Ray accounting API.':coreFeatureHelp[selected]||'Configure every option supported by this version of the core.'}</p><div class="inline-buttons">${actions}</div></div></section>`:renderCoreTable(selected))+
  (surface==='routing'&&state.settings.block_private?'<div class="hint-box section-gap">Private destination blocking is evaluated before your routing rules. Change “Block private networks” in Settings if you want to route to local destinations.</div>':'')+
@@ -535,7 +537,7 @@ function renderCoreWorkspace(surface,tabs,selected){
 }
 function renderCoreTable(collection){
  const rows=state[collection]||[];
- return `<section class="card"><div class="card-header"><div><h2>${coreLabels[collection]}</h2><p>${['dns_rules','route_rules'].includes(collection)?'Evaluated in order, from top to bottom. Logical rules support nested AND / OR groups.':coreFeatureHelp[collection]||('All options come from the official Sing-box '+e(coreCatalog.version)+' schema.')}</p></div></div>${rows.length?`<div class="table-wrap"><table><thead><tr><th>Name / order</th><th>Type / action</th><th>Configuration</th><th>Actions</th></tr></thead><tbody>${rows.map((row,index)=>{const c=legacyCoreConfig(collection,row);return `<tr><td><b>${e(row.label||c.tag||'Rule '+(index+1))}</b>${row.enabled===false?badge('Disabled'):''}${collection==='dns_servers'&&c.tag===state.settings.dns_final?'<span class="dns-default-badge">'+badge('Default','green')+'</span>':''}</td><td>${badge(protocolLabel(c.type||c.action||'default'),'blue')}</td><td>${e(Object.keys(c).filter(k=>!['tag','type'].includes(k)).map(CoreSchema.title).join(' · '))}</td><td><div class="row-actions">${['dns_rules','route_rules','rule_sets'].includes(collection)&&index?rowBtn('Move up','core-move','arrow',row.id,collection):''}${rowBtn('Edit','core-edit','edit',row.id,collection)}${rowBtn('Delete','delete','trash',row.id,collection)}</div></td></tr>`;}).join('')}</tbody></table></div>`:empty('No '+coreLabels[collection].toLowerCase()+' yet','Add an item to configure its complete options.','core-new','Add item')}</section>`;
+ return `<section class="card"><div class="card-header"><div><h2>${coreLabels[collection]}</h2><p>${['dns_rules','route_rules'].includes(collection)?'Evaluated in order, from top to bottom. Logical rules support nested AND / OR groups.':coreFeatureHelp[collection]||('All options come from the official Sing-box '+e(coreCatalog.version)+' schema.')}</p></div></div>${rows.length?`<div class="table-wrap"><table><thead><tr><th>Name / order</th><th>Type / action</th><th>Configuration</th><th>Actions</th></tr></thead><tbody>${rows.map((row,index)=>{const c=legacyCoreConfig(collection,row);return `<tr><td><b>${e(row.label||c.tag||'Rule '+(index+1))}</b>${row.enabled===false?badge('Disabled'):''}${collection==='dns_servers'&&c.tag===state.settings.dns_final?'<span class="dns-default-badge">'+badge('Default','green')+'</span>':''}</td><td>${badge(protocolLabel(c.type||c.action||'default'),'blue')}</td><td>${e(Object.keys(c).filter(k=>!['tag','type'].includes(k)).map(CoreSchema.title).join(' · '))}</td><td><div class="row-actions">${['dns_rules','route_rules','rule_sets'].includes(collection)&&index?rowBtn('Move up','core-move','arrow',row.id,collection):''}${collection==='endpoints'?destinationTools(row,collection):''}${rowBtn('Edit','core-edit','edit',row.id,collection)}${rowBtn('Delete','delete','trash',row.id,collection)}</div></td></tr>`;}).join('')}</tbody></table></div>`:empty('No '+coreLabels[collection].toLowerCase()+' yet','Add an item to configure its complete options.','core-new','Add item')}</section>`;
 }
 function coreReferences(){
  const tags=rows=>rows.map(row=>row.config?.tag||row.tag).filter(Boolean);
@@ -544,7 +546,7 @@ function coreReferences(){
 function dnsProviderControls(selected){
  return `<section class="dns-provider-box">${selectField('DNS provider','dns_provider',[...Object.entries(DNSPresets.providers).sort((a,b)=>a[1].name.localeCompare(b[1].name,'en')).map(([key,p])=>[key,p.name]),['custom','Custom / Manual']],selected.provider)}<div id="dns-type-slot"></div><label id="dns-profile-field" ${selected.provider==='nextdns'?'':'hidden'}>NextDNS Profile ID<input name="dns_profile_id" value="${e(selected.profileId)}" placeholder="e.g. abc123" autocomplete="off" spellcheck="false" maxlength="6"><small class="field-hint">Find this ID in your NextDNS dashboard. It is separate from your NARA account.</small></label><p class="field-hint" id="dns-provider-note"></p><div class="dns-endpoint" id="dns-endpoint" hidden><span>Resolver address</span><code id="dns-endpoint-url"></code><small id="dns-endpoint-address"></small></div></section>`;
 }
-function editCoreRecord(collection,item={},preset){
+function editCoreRecord(collection,item={},preset,notice=''){
  if(collection==='dns_rules')return editDNSRule(item,preset);
  if(!coreCatalog.collections[collection])return editCoreOptions(collection);
  const schema=CoreSchema.byName(coreCatalog.collections[collection]);
@@ -572,7 +574,7 @@ function editCoreRecord(collection,item={},preset){
   protocol:fields+`<label class="check-field"><input type="checkbox" name="allow_unauthenticated" ${checked(item.allow_unauthenticated)}>Allow unauthenticated access when supported</label>`,
   advanced:'<div id="inbound-advanced-fields" class="fixed-fields"></div>',
   json:jsonEditor
- }):(coreFeatureHelp[collection]?'<p class="hint-box">'+e(coreFeatureHelp[collection])+'</p>':'')+
+ }):(notice||coreFeatureHelp[collection]?'<p class="hint-box">'+e(notice||coreFeatureHelp[collection])+'</p>':'')+
   (dns?dnsProviderControls(selected):'')+identity+fields+
   (dns?'':'<details class="option-section"><summary>JSON view</summary>'+jsonEditor+'</details>');
  openModal((item.id?'Edit ':'New ')+(dns?'DNS resolver':inbound?'standalone inbound':coreLabels[collection]),dns?'Saving validates and applies your DNS settings automatically.':`All options for Sing-box ${coreCatalog.version}. Saving validates and applies immediately.`,content,async form=>{
@@ -590,7 +592,7 @@ function editCoreRecord(collection,item={},preset){
     if(!Number.isInteger(c.server_port)||c.server_port<1||c.server_port>65535)throw new Error('Server Port must be between 1 and 65535.');
    }
   }
-  await saveRecord(collection,{id:item.id,mode:'native',label:form.elements.display_name.value,enabled:dns?item.enabled!==false:form.elements.native_enabled.checked,config:c,tag:c.tag||'',type:c.type||'',...(inbound?{port:c.listen_port||0,listen:c.listen||'',tls_id:form.elements.native_tls_id.value,allow_unauthenticated:form.elements.allow_unauthenticated.checked}:{})});
+  await saveRecord(collection,{id:item.id,clone_from:item.clone_from,mode:'native',label:form.elements.display_name.value,enabled:dns?item.enabled!==false:form.elements.native_enabled.checked,config:c,tag:c.tag||'',type:c.type||'',...(inbound?{port:c.listen_port||0,listen:c.listen||'',tls_id:form.elements.native_tls_id.value,allow_unauthenticated:form.elements.allow_unauthenticated.checked}:{})});
  });
  if(dns){editorSettings.typeContainer=$('#dns-type-slot');editorSettings.preserveNodes=[$('[name=display_name]').closest('label')];}
  if(inbound){
@@ -759,6 +761,8 @@ async function details(id) {
 function confirmAction(title,text,run,label='Confirm') {openModal(title,'',`<p class="confirm-text">${e(text)}</p>`,run,label);}
 async function handle(action,target) {
  const id=target.dataset.id,collection=target.dataset.collection;
+ if(action==='import-openvpn')return importOpenVPNProfile();
+ if(action==='import-wireguard')return importWireGuardProfile();
  if(action.startsWith('delivery-'))return handleDelivery(action,target);
  if(action.startsWith('insights-'))return handleInsights(action,target);
  if(action.startsWith('transfer-'))return handleTransfer(action,target);

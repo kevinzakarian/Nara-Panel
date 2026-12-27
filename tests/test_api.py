@@ -330,6 +330,36 @@ class APITests(unittest.TestCase):
         self.assertEqual(result[0], 400, result[1])
         self.assertEqual(self.store.get('state'), state)
 
+        for order in (ids[:2], [ids[0]]*3, ids[:2]+["unknown"], [None]*3):
+            result = self.request('/api/reorder-rules', {'revision':4, 'collection':'route_rules', 'order':order})
+            self.assertEqual(result[0], 400, result[1])
+            self.assertEqual(self.store.get('state'), state)
+        order = ids[::-1]
+        result = self.request('/api/reorder-rules', {'revision':4, 'collection':'route_rules', 'order':order})
+        self.assertEqual(result[0], 200, result[1])
+        self.assertEqual([r['id'] for r in self.store.get('state')['route_rules']], order)
+        self.assertEqual(self.store.get('state')['revision'], 5)
+
+    def test_clone_endpoint_preserves_hidden_keys_without_overwriting_source(self):
+        self.login()
+        config = {'type':'openvpn-client', 'tag':'original', 'server':'192.0.2.1', 'password':'fixture',
+                  'tls':{'client_key':['private'], 'control_wrap':{'type':'tls_auth','key':['hidden']}}}
+        result = self.request('/api/save', {'revision':0, 'collection':'endpoints', 'record':{'config':config}})
+        self.assertEqual(result[0], 200, result[1])
+        source = self.request('/api/state')[1]['endpoints'][0]
+        self.assertNotIn('password', source['config'])
+        self.assertNotIn('client_key', source['config']['tls'])
+        self.assertNotIn('key', source['config']['tls']['control_wrap'])
+        copy_config = {**source['config'], 'tag':'cloned'}
+        result = self.request('/api/save', {'revision':1, 'collection':'endpoints',
+                              'record':{'clone_from':source['id'], 'config':copy_config}})
+        self.assertEqual(result[0], 200, result[1])
+        first, second = self.store.get('state')['endpoints']
+        self.assertEqual(first['config'], config)
+        self.assertEqual(second['config'], {**config, 'tag':'cloned'})
+        self.assertNotEqual(first['id'], second['id'])
+        self.assertNotIn('clone_from', second)
+
     def test_native_private_key_survives_redacted_edit(self):
         self.login()
         conf={'type':'wireguard','tag':'wg','private_key':'fixture-private-key','address':['10.0.0.1/32']}
@@ -425,7 +455,7 @@ class WebPathTests(APITests):
         status, _, headers = super().request(self.web_path)
         self.assertEqual(status, 308)
         self.assertEqual(headers["Location"], self.web_path + "/")
-        for asset in ("/routing.js", "/app.js", "/style.css", "/favicon.svg", "/vendor/qrcodegen.js", "/subscription-qr.js", "/options.js"):
+        for asset in ("/routing.js", "/app.js", "/style.css", "/favicon.svg", "/vendor/qrcodegen.js", "/subscription-qr.js", "/options.js", "/wireguard-import.js"):
             self.assertEqual(self.request(asset)[0], 200)
 
     def test_cookie_is_scoped_to_web_path(self):

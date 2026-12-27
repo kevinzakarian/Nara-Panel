@@ -9,7 +9,7 @@ function app(patch={}){
  w.structuredClone=value=>JSON.parse(JSON.stringify(value));
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};w.HTMLDialogElement.prototype.close=function(){this.open=false};
  const source=fs.readFileSync('web/app.js','utf8');
- w.eval(['web/account.js','web/integrations.js','web/clients.js','web/dns-presets.js','web/core-editor.js','web/options.js','web/routing.js'].map(p=>fs.readFileSync(p,'utf8')).join('\n')+'\n'+source.slice(0,source.indexOf("document.addEventListener('click'"))+`\nglobalThis.TestApp={setup(value,patch){optionSchema=value.options;coreCatalog=value.catalog;state={...value.state,...patch};CoreSchema.configure(coreCatalog);load=async()=>{}},editRouteRule,editRouteDestination,editRouteSet,editRouteDefaults,handleRouting,saveWith(handler){saveRecord=handler},apiWith(handler){api=handler},render(tab='route_rules'){routingTab=tab;$('#content').innerHTML=renderRouting()},submit(){return modalSubmit($('#modal-form'))}};`);
+ w.eval(['web/account.js','web/integrations.js','web/clients.js','web/dns-presets.js','web/core-editor.js','web/options.js','web/routing.js','web/dns-rules.js'].map(p=>fs.readFileSync(p,'utf8')).join('\n')+'\n'+source.slice(0,source.indexOf("document.addEventListener('click'"))+`\nglobalThis.TestApp={setup(value,patch){optionSchema=value.options;coreCatalog=value.catalog;state={...value.state,...patch};CoreSchema.configure(coreCatalog);load=async()=>{}},editRouteRule,editRouteDestination,editRouteSet,editRouteDefaults,handleRouting,saveWith(handler){saveRecord=handler},apiWith(handler){api=handler},render(tab='route_rules'){routingTab=tab;$('#content').innerHTML=renderRouting()},submit(){return modalSubmit($('#modal-form'))}};`);
  w.TestApp.setup(JSON.parse(JSON.stringify(fixture)),patch);
  let saved;w.TestApp.saveWith(async(collection,record)=>{saved={collection,record:JSON.parse(JSON.stringify(record))}});
  const form=()=>w.document.querySelector('#modal-form'),el=name=>form().elements.namedItem(name);
@@ -75,4 +75,42 @@ test('shared list advanced options survive JSON edits and guided return',async()
 
 test('managed DNS forwarding is visible ahead of private-network protection',()=>{
  const f=app({inbounds:[{tag:'managed',type:'hysteria2'}],settings:{...fixture.state.settings,dns_final:'dns-google'}});try{f.w.TestApp.render();const policies=f.w.document.querySelectorAll('.route-policy');assert.match(policies[0].textContent,/Managed client DNS/);assert.match(policies[0].textContent,/dns-google/);assert.match(policies[1].textContent,/Private network protection/);}finally{f.close()}
+});
+
+test('URL pathname sets remote format until a manual override',()=>{
+ const f=app();try{
+  f.w.TestApp.editRouteSet();
+  const input=url=>{f.el('url').value=url;f.el('url').dispatchEvent(new f.w.Event('input'))};
+  input('https://example.com/test.JSON?file=other.srs');assert.equal(f.el('remote_format').value,'source');
+  input('https://example.com/r.srs#x.json');assert.equal(f.el('remote_format').value,'binary');
+  f.change('remote_format','source');input('https://example.com/new.srs');assert.equal(f.el('remote_format').value,'source');
+ }finally{f.close()}
+});
+test('drag to last position submits one complete order, including disabled rows',async()=>{
+ const f=app({revision:9,route_rules:['a','b','c'].map(id=>({id,enabled:id!=='b',config:{action:'reject'}}))});
+ try{
+  const calls=[];f.w.TestApp.apiWith(async(path,body)=>calls.push([path,f.plain(body)]));f.w.TestApp.render();
+  const rows=f.w.document.querySelectorAll('[data-order-list]');
+  const start=new f.w.Event('dragstart',{bubbles:true});start.dataTransfer={setData(){}};
+  rows[0].dispatchEvent(start);rows[2].dispatchEvent(new f.w.Event('drop',{bubbles:true}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[['reorder-rules',{revision:9,collection:'route_rules',order:['b','c','a']}]]);
+ }finally{f.close()}
+});
+test('destination clone saves a new tagged draft with its source reference',async()=>{
+ const f=app({outbounds:[{id:'src',config:{type:'direct',tag:'exit'}},{id:'dup',config:{type:'direct',tag:'exit-copy'}}]});
+ try{
+  await f.w.TestApp.handleRouting('route-clone',{dataset:{id:'src',collection:'outbounds'}});
+  assert.equal(f.el('tag').value,'exit-copy-2');assert.equal(f.saved(),undefined);
+  await f.w.TestApp.submit();assert.equal(f.saved().record.id,undefined);assert.equal(f.saved().record.clone_from,'src');
+ }finally{f.close()}
+});
+test('Test all limits concurrency and reports individual results',async()=>{
+ const f=app({revision:3,endpoints:[{tag:'off',enabled:false},{tag:'wg'}],outbounds:[{tag:'a'},{tag:'b'}]});
+ try{
+  let active=0,max=0;const calls=[];
+  f.w.TestApp.apiWith(async(path,body)=>{calls.push(body.tag);max=Math.max(max,++active);await new Promise(resolve=>setImmediate(resolve));active--;return {ip:'192.0.2.1',country:'GB',asn:'AS123',checked_at:1,latency_ms:20}});
+  await f.w.TestApp.handleRouting('route-test-all',{dataset:{}});assert.deepEqual(calls,[]);
+  await f.w.TestApp.submit();assert.deepEqual(calls,['direct','a','b','wg']);assert.equal(max,3);assert.match(f.form().textContent,/20 ms · 192.0.2.1 · GB · AS123/);
+ }finally{f.close()}
 });

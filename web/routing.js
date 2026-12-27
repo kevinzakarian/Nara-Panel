@@ -27,7 +27,7 @@ function routeIsFinal(c){return ['route','reject','hijack-dns','bypass'].include
 function renderRouting(){
  const options=state.core_options.route||{},final=options.final||'direct',resolver=options.default_domain_resolver||state.settings.dns_final;
  const tabs=[['route_rules','Traffic rules'],['rule_sets','Shared rule sets']];
- return heading(btn('Add rule','route-new','plus','primary'))+pendingBanner()+
+ return heading(btn('Preview route','route-preview','eye')+btn('Add rule','route-new','plus','primary'))+pendingBanner()+
  `<div class="route-overview"><div><span class="route-eyebrow">DEFAULT DESTINATION</span><b>${e(routeDestinationName(final))}</b><small>Used when no rule chooses a destination.</small></div><div><span class="route-eyebrow">DOMAIN RESOLVER</span><b>${e(typeof resolver==='object'?resolver.server||'Custom resolver':resolver||'DNS default')}</b><small>Resolves destination hostnames on this server.</small></div><div class="route-overview-actions">${btn('Edit defaults','route-defaults','edit','sm')}<button class="text-link" data-action="route-advanced-options">Advanced settings</button></div></div>`+
  `<nav class="tabs route-tabs" aria-label="Routing sections">${tabs.map(([key,label])=>`<button class="tab ${routingTab===key?'active':''}" data-action="core-tab" data-collection="routing" data-id="${key}" ${routingTab===key?'aria-current="page"':''}>${label} ${badge((state[key]||[]).length)}</button>`).join('')}</nav>`+
  (routingTab==='rule_sets'?renderRouteSets():renderRouteRules())+
@@ -42,7 +42,7 @@ function renderRouteRules(){
  ${rows.length?`<ol class="route-rule-list">${rows.map((row,index)=>{
  const c=legacyCoreConfig('route_rules',row),legacy=c.action==='direct',hidden=shadow&&row.enabled!==false&&!legacy;
  if(row.enabled!==false&&routeIsCatchAll(c)&&routeIsFinal(c))shadow=true;
- return `<li class="route-rule ${row.enabled===false?'is-disabled':''}"><span class="route-order">${index+1}</span><div class="route-rule-content"><div class="route-rule-title"><b>${e(row.label||'Rule '+(index+1))}</b>${badge(legacy?'Legacy · inactive':routeActionSummary(c),legacy?'orange':c.action==='reject'?'red':'blue')}</div><p>${e(routeMatchSummary(c))}</p>${legacy?'<small class="route-warning">This old action did not route traffic. Edit and save with a destination to activate it.</small>':''}${hidden?'<small class="route-warning">An earlier rule handles all traffic. Move this rule above it to take effect.</small>':''}</div><div class="route-rule-controls"><button class="route-switch" role="switch" aria-checked="${row.enabled!==false}" aria-label="${row.enabled===false?'Enable':'Disable'} ${e(row.label||'rule '+(index+1))}" data-action="route-toggle" data-id="${e(row.id)}">${row.enabled===false?'Off':'On'}</button><div class="row-actions"><button title="Move up" aria-label="Move rule ${index+1} up" data-action="route-move" data-id="${e(row.id)}" data-direction="up" ${index?'':'disabled'}>↑</button><button title="Move down" aria-label="Move rule ${index+1} down" data-action="route-move" data-id="${e(row.id)}" data-direction="down" ${index<rows.length-1?'':'disabled'}>↓</button>${rowBtn('Edit rule','route-edit','edit',row.id)}${rowBtn('Delete rule','delete','trash',row.id,'route_rules')}</div></div></li>`;
+ return `<li ${dragAttributes("route_rules",row)} class="route-rule ${row.enabled===false?'is-disabled':''}"><span class="route-order" title="Drag to reorder">${index+1}</span><div class="route-rule-content"><div class="route-rule-title"><b>${e(row.label||'Rule '+(index+1))}</b>${badge(legacy?'Legacy · inactive':routeActionSummary(c),legacy?'orange':c.action==='reject'?'red':'blue')}</div><p>${e(routeMatchSummary(c))}</p>${legacy?'<small class="route-warning">This old action did not route traffic. Edit and save with a destination to activate it.</small>':''}${hidden?'<small class="route-warning">An earlier rule handles all traffic. Move this rule above it to take effect.</small>':''}</div><div class="route-rule-controls"><button class="route-switch" role="switch" aria-checked="${row.enabled!==false}" aria-label="${row.enabled===false?'Enable':'Disable'} ${e(row.label||'rule '+(index+1))}" data-action="route-toggle" data-id="${e(row.id)}">${row.enabled===false?'Off':'On'}</button><div class="row-actions"><button title="Move up" aria-label="Move rule ${index+1} up" data-action="route-move" data-id="${e(row.id)}" data-direction="up" ${index?'':'disabled'}>↑</button><button title="Move down" aria-label="Move rule ${index+1} down" data-action="route-move" data-id="${e(row.id)}" data-direction="down" ${index<rows.length-1?'':'disabled'}>↓</button>${cloneButton(row,'route_rules')}${rowBtn('Edit rule','route-edit','edit',row.id)}${rowBtn('Delete rule','delete','trash',row.id,'route_rules')}</div></div></li>`;
  }).join('')}</ol>`:`<div class="route-empty"><span class="route-empty-icon">${icon('routing')}</span><h3>Give traffic a clear path</h3><p>Block a domain, send selected traffic through another server, or use a shared rule set. Everything else uses your default destination.</p><div class="inline-buttons">${btn('Create your first rule','route-new','plus','primary')}</div></div>`}
  <div class="route-fallback"><span class="route-order">↳</span><div><b>Everything else</b><p>Route → ${e(routeDestinationName(state.core_options.route?.final||'direct'))}</p></div>${btn('Change','route-defaults','edit','sm')}</div></section>`;
 }
@@ -50,9 +50,9 @@ function routeConfigSummary(c){return c.server?`${c.server}${c.server_port?':'+c
 function renderDestinations(){return heading()+pendingBanner()+renderRouteDestinations();}
 function renderRouteDestinations(){
  const rows=state.outbounds||[],customDirect=rows.some(x=>x.enabled!==false&&routeTag(x)==='direct');
- return `<section class="card"><div class="card-header"><div><h2>Destinations</h2><p>Where routed traffic leaves this server. Inbound listeners are entry points, not destinations.</p></div><div class="inline-buttons">${btn('Create WARP','route-warp-new','plus')}${btn('Add destination','route-destination-new','plus','primary')}</div></div><div class="route-destinations">${customDirect?'':'<article class="route-destination"><span class="route-empty-icon">'+icon('traffic')+'</span><div><h3>Direct</h3><p>Connect from this server</p></div>'+badge('Built in','green')+'</article>'}${rows.map(row=>{const c=legacyCoreConfig('outbounds',row);return `<article class="route-destination"><span class="route-empty-icon">${icon('routing')}</span><div><h3>${e(row.label||c.tag)}</h3><p>${e(protocolLabel(c.type))} · ${e(routeConfigSummary(c))}</p><small>${e(c.tag)}${row.enabled===false?' · Disabled':''}</small></div><div class="row-actions">${rowBtn('Edit destination','route-destination-edit','edit',row.id)}${rowBtn('Delete destination','delete','trash',row.id,'outbounds')}</div></article>`}).join('')}${(state.endpoints||[]).filter(x=>x.enabled!==false).map(row=>`<article class="route-destination"><span class="route-empty-icon">${icon('core')}</span><div><h3>${e(row.label||routeTag(row))}</h3><p>${e(protocolLabel(row.config?.type||row.type))} endpoint · ${e(routeTag(row))}</p></div><div class="row-actions">${rowBtn('Use in a traffic rule','route-use-destination','plus',routeTag(row))}${rowBtn('Edit endpoint','core-edit','edit',row.id,'endpoints')}${rowBtn('Delete endpoint','delete','trash',row.id,'endpoints')}</div></article>`).join('')}</div></section>`;
+ return `<section class="card"><div class="card-header"><div><h2>Destinations</h2><p>Where routed traffic leaves this server. Inbound listeners are entry points, not destinations.</p></div><div class="inline-buttons">${btn('Test all','route-test-all','clock')}${btn('Create WARP','route-warp-new','plus')}${btn('Add destination','route-destination-new','plus','primary')}</div></div><div class="route-destinations">${customDirect?'':'<article class="route-destination"><span class="route-empty-icon">'+icon('traffic')+'</span><div><h3>Direct</h3><p>Connect from this server</p></div>'+badge('Built in','green')+'<div class="row-actions">'+testDestinationButton('direct')+'</div>'+'</article>'}${rows.map(row=>{const c=legacyCoreConfig('outbounds',row);return `<article class="route-destination"><span class="route-empty-icon">${icon('routing')}</span><div><h3>${e(row.label||c.tag)}</h3><p>${e(protocolLabel(c.type))} · ${e(routeConfigSummary(c))}</p><small>${e(c.tag)}${row.enabled===false?' · Disabled':''}</small></div><div class="row-actions">${destinationTools(row,'outbounds')}${rowBtn('Edit destination','route-destination-edit','edit',row.id)}${rowBtn('Delete destination','delete','trash',row.id,'outbounds')}</div></article>`}).join('')}${(state.endpoints||[]).filter(x=>x.enabled!==false).map(row=>`<article class="route-destination"><span class="route-empty-icon">${icon('core')}</span><div><h3>${e(row.label||routeTag(row))}</h3><p>${e(protocolLabel(row.config?.type||row.type))} endpoint · ${e(routeTag(row))}</p></div><div class="row-actions">${rowBtn('Use in a traffic rule','route-use-destination','plus',routeTag(row))}${destinationTools(row,'endpoints')}${rowBtn('Edit endpoint','core-edit','edit',row.id,'endpoints')}${rowBtn('Delete endpoint','delete','trash',row.id,'endpoints')}</div></article>`).join('')}</div></section>`;
 }
-function renderRouteSets(){return `<section class="card"><div class="card-header"><div><h2>Shared rule sets</h2><p>Reusable domain and IP lists. Also used by DNS rules; creating a list does not route traffic until a rule uses it.</p></div>${btn('Add rule set','route-set-new','plus','primary')}</div><div class="route-destinations">${(state.rule_sets||[]).map(row=>{const c=legacyCoreConfig('rule_sets',row);return `<article class="route-destination"><span class="route-empty-icon">${icon('code')}</span><div><h3>${e(row.label||c.tag)}</h3><p>${e(CoreSchema.title(c.type))} · ${e(routeConfigSummary(c))}</p><small>${e(c.tag)}${row.enabled===false?' · Disabled':''}</small></div><div class="row-actions">${rowBtn('Use in a rule','route-use-set','plus',c.tag)}${rowBtn('Edit rule set','route-set-edit','edit',row.id)}${rowBtn('Delete rule set','delete','trash',row.id,'rule_sets')}</div></article>`}).join('')||'<div class="route-empty"><h3>Keep reusable lists in one place</h3><p>Add a remote list, a file on this server, or inline rules. Then select it in a traffic rule.</p></div>'}</div></section>`;}
+function renderRouteSets(){return `<section class="card"><div class="card-header"><div><h2>Shared rule sets</h2><p>Reusable domain and IP lists. Also used by DNS rules; creating a list does not route traffic until a rule uses it.</p></div>${btn('Add rule set','route-set-new','plus','primary')}</div><div class="route-destinations">${(state.rule_sets||[]).map((row,index)=>{const c=legacyCoreConfig('rule_sets',row);return `<article class="route-destination" ${dragAttributes("rule_sets",row)}><span class="route-empty-icon" title="Drag to reorder">${index+1}</span><div><h3>${e(row.label||c.tag)}</h3><p>${e(CoreSchema.title(c.type))} · ${e(routeConfigSummary(c))}</p><small>${e(c.tag)}${row.enabled===false?' · Disabled':''}</small></div><div class="row-actions">${rowBtn('Use in a rule','route-use-set','plus',c.tag)}${['up','down'].map(direction=>`<button data-action="route-set-move" data-id="${e(row.id)}" data-direction="${direction}" aria-label="Move rule set ${direction}" ${(direction==='up'?index===0:index===state.rule_sets.length-1)?'disabled':''}>${direction==='up'?'↑':'↓'}</button>`).join('')}${cloneButton(row,'rule_sets')}${rowBtn('Edit rule set','route-set-edit','edit',row.id)}${rowBtn('Delete rule set','delete','trash',row.id,'rule_sets')}</div></article>`}).join('')||'<div class="route-empty"><h3>Keep reusable lists in one place</h3><p>Add a remote list, a file on this server, or inline rules. Then select it in a traffic rule.</p></div>'}</div></section>`;}
 function routeRecord(item,config,form){return {...item,mode:'native',label:form.elements.display_name.value.trim(),enabled:form.elements.native_enabled.checked,config,tag:config.tag||'',type:config.type||''};}
 function routeMeta(item){return `<div class="form-grid">${field('Name (optional)','display_name',item.label||'')}<label class="check-field"><input type="checkbox" name="native_enabled" ${checked(item.enabled!==false)}>Enabled</label></div>`;}
 function routeJSONEditor(collection,item={},preset,back){
@@ -214,6 +214,16 @@ function editRouteSet(item={}){
  `<div data-set-type="local" class="form-grid">${field('Absolute file path','path',c.path||'','text','Must be readable by the panel service.','class="full"')}${selectField('Format','local_format',[['binary','Binary (.srs)'],['source','Source JSON']],c.format||'binary')}</div>`+
  `<div data-set-type="inline">${textField('Headless rules (JSON array)','rules',JSON.stringify(c.rules||[{domain_suffix:['example.com']}],null,2),'Match conditions only; the traffic rule chooses the action.','class="route-json-label"')}</div><div class="route-editor-footer"><span>HTTP clients, initial files or other options?</span><button class="text-link" type="button" id="set-to-json">Edit advanced JSON</button></div>`,async form=>{await saveRecord('rule_sets',routeRecord(item,readRouteSet(form),form));});
  const form=$('#modal-form');form.elements.tag.required=true;const sync=()=>{for(const node of $$('[data-set-type]',form)){node.hidden=node.dataset.setType!==form.elements.set_type.value;for(const input of $$('input,select,textarea',node))input.disabled=node.hidden;}};form.addEventListener('change',sync);sync();
+ let manual=false;
+ form.elements.remote_format.addEventListener('change',()=>{manual=true;});
+ form.elements.url.addEventListener('input',()=>{
+  if(manual)return;
+  try{
+   const path=new URL(form.elements.url.value).pathname.toLowerCase();
+   if(path.endsWith('.json'))form.elements.remote_format.value='source';
+   if(path.endsWith('.srs'))form.elements.remote_format.value='binary';
+  }catch{}
+ });
  $('#set-to-json').onclick=()=>{try{const config=readRouteSet(form);routeJSONEditor('rule_sets',routeRecord(item,config,form),config,editRouteSet);}catch(err){$('#form-error').textContent=err.message;}};
 }
 function readRouteSet(form){
@@ -223,6 +233,11 @@ function readRouteSet(form){
  return config;
 }
 async function handleRouting(action,target){
+ if(action==='route-preview')return previewRoute();
+ if(action==='route-clone')return cloneRouteItem(target.dataset.collection,target.dataset.id);
+ if(action==='route-test')return testDestinations([target.dataset.id]);
+ if(action==='route-test-all')return testDestinations(routeDestinations());
+ if(action==='route-test-endpoints')return testDestinations(state.endpoints.filter(x=>x.enabled!==false).map(routeTag));
  if(action==='route-destination-import')return importRouteDestination((state.outbounds||[]).find(row=>row.id===target.dataset.id)||{});
  const id=target.dataset.id,find=collection=>(state[collection]||[]).find(x=>x.id===id);
  if(action==='route-warp-new')return createWARP();
@@ -239,7 +254,7 @@ async function handleRouting(action,target){
  if(action==='route-set-edit')return editRouteSet(find('rule_sets'));
  if(action==='route-use-set')return editRouteRule({}, {rule_set:[id],action:'route',outbound:'direct'});
  if(action==='route-toggle'){const row=find('route_rules');await saveRecord('route_rules',{...row,enabled:row.enabled===false});return;}
- if(action==='route-move'){await api('reorder-rules',{revision:state.revision,collection:'route_rules',id,direction:target.dataset.direction});await load();toast('Rule order saved and applied.');return;}
+ if(action==='route-move'||action==='route-set-move'){await api('reorder-rules',{revision:state.revision,collection:action==='route-set-move'?'rule_sets':'route_rules',id,direction:target.dataset.direction});await load();toast('Rule order saved and applied.');return;}
 }
 
 function createWARP(){
@@ -247,4 +262,121 @@ function createWARP(){
   if(!form.elements.warp_terms.checked)throw Error('Accept Cloudflare’s consumer terms first.');
   const result=await api('warp',{revision:state.revision,accept_terms:true});await load();toast('WARP created as '+result.tag+'. Use it as a destination in a traffic rule.');
  },'Create WARP');
+}
+
+function dragAttributes(collection,row){
+ return `draggable="true" data-order-list="${collection}" data-order-id="${e(row.id)}"`;
+}
+let draggedRule;
+function clearRuleDrag(){
+ draggedRule=null;
+ document.querySelectorAll('.rule-drop').forEach(node=>node.classList.remove('rule-drop'));
+}
+document.addEventListener('dragstart',event=>{
+ const row=event.target.closest('[data-order-list]');
+ if(!row)return;
+ draggedRule={row,revision:state.revision};
+ event.dataTransfer.effectAllowed='move';
+ event.dataTransfer.setData('text/plain',row.dataset.orderId);
+});
+document.addEventListener('dragend',clearRuleDrag);
+function dropTarget(event){
+ const row=event.target.closest('[data-order-list]');
+ if(!draggedRule||!row||row===draggedRule.row||row.parentNode!==draggedRule.row.parentNode)return;
+ event.preventDefault();
+ return row;
+}
+document.addEventListener('dragover',event=>{
+ const row=dropTarget(event);
+ if(!row)return;
+ document.querySelectorAll('.rule-drop').forEach(node=>node.classList.remove('rule-drop'));
+ row.classList.add('rule-drop');
+});
+document.addEventListener('drop',async event=>{
+ const row=dropTarget(event);
+ if(!row)return;
+ const {row:source,revision}=draggedRule;
+ clearRuleDrag();
+ const collection=row.dataset.orderList,order=state[collection].map(item=>item.id);
+ const from=order.indexOf(source.dataset.orderId),to=order.indexOf(row.dataset.orderId);
+ if(from<0||to<0)return;
+ order.splice(to,0,...order.splice(from,1));
+ try{
+  await api('reorder-rules',{revision,collection,order});
+  await load();
+  toast('Order saved and applied.');
+ }catch(error){toast(error.message);}
+});
+
+function cloneButton(row,collection){
+ return rowBtn('Clone','route-clone','copy',row.id,collection);
+}
+function testDestinationButton(tag){
+ return rowBtn('Test '+tag,'route-test','clock',tag);
+}
+function destinationTools(row,collection){
+ return (row.enabled===false?'':testDestinationButton(routeTag(row)))+cloneButton(row,collection);
+}
+function cloneRouteItem(collection,id){
+ const row=state[collection].find(item=>item.id===id);
+ const config=legacyCoreConfig(collection,row);
+ const item={mode:'native',enabled:row.enabled,label:(row.label||config.tag||'Rule')+' copy',config};
+ if(['outbounds','endpoints'].includes(collection))item.clone_from=id;
+ if(config.tag){
+  const used=new Set([...coreReferences().outbound,...coreReferences().inbound,...state.rule_sets.map(routeTag),...state.dns_rules.map(routeTag)]);
+  const base=config.tag.slice(0,48)+'-copy';
+  config.tag=base;
+  for(let i=2;used.has(config.tag);i++)config.tag=base+'-'+i;
+  item.tag=config.tag;
+ }
+ if(collection==='endpoints')return editCoreRecord(collection,item,config,'Saved private keys will be copied unless replaced. Check addresses and ports before saving.');
+ return ({outbounds:editRouteDestination,route_rules:editRouteRule,dns_rules:editDNSRule,rule_sets:editRouteSet})[collection](item);
+}
+
+function testDestinations(tags){
+ if(!tags.length)return toast('No enabled destinations.');
+ const revision=state.revision;
+ openModal('Test destinations','Each test sends an HTTPS request through the selected destination to ipinfo.io, which sees its exit IP.',
+  field('Timeout in seconds','timeout',10,'number','2–15 seconds per network operation')+
+  '<p class="note">Time includes connection setup, TLS and response headers. Country and ASN depend on provider availability. Close to stop queued tests.</p>'+
+  tags.map(tag=>`<div class="probe-row"><b>${e(tag)}</b><output>Ready</output></div>`).join(''),
+  async form=>{
+   const timeout=Number(form.elements.timeout.value);
+   if(!Number.isInteger(timeout)||timeout<2||timeout>15)throw Error('Choose 2–15 seconds.');
+   const outputs=[...form.querySelectorAll('output')];
+   outputs.forEach(node=>node.textContent='Queued');
+   let next=0;
+   async function worker(){
+    while(next<tags.length&&form.isConnected&&$('#modal').open){
+     const index=next++,node=outputs[index];
+     node.textContent='Testing…';
+     try{
+      const result=await api('test-destination',{revision,tag:tags[index],timeout});
+      node.textContent=[result.error,result.latency_ms!=null?result.latency_ms+' ms':'',result.ip,result.country,result.asn,new Date(result.checked_at*1000).toLocaleString()].filter(Boolean).join(' · ');
+     }catch(error){node.textContent=error.message;}
+    }
+   }
+   await Promise.all(Array.from({length:Math.min(3,tags.length)},worker));
+   return false;
+  },'Run tests');
+ $('#modal-form').dataset.busyLabel='Testing…';
+}
+
+function previewRoute(){
+ const inbounds=[...state.inbounds,...state.endpoints].filter(r=>r.enabled!==false).map(r=>[routeTag(r),routeTag(r)]);
+ if(!inbounds.length)return toast('Enable an inbound first.');
+ const revision=state.revision;
+ openModal('Preview route','Static estimate for a new connection. No DNS lookup, traffic or settings changes.',
+  selectField('Inbound','inbound',inbounds,inbounds[0][0])+field('Domain or IP','host','example.com')+
+  selectField('Network','network',[['tcp','TCP'],['udp','UDP']],'tcp')+field('Destination port','port',443,'number')+
+  '<p class="note">Uses the saved rule order. Advanced matches, rule sets and sniffing may require live evaluation.</p><output class="hint-box"></output>',
+  async form=>{
+   const output=form.querySelector('output');
+   output.textContent='';
+   const data=Object.fromEntries(new FormData(form));
+   const response=await api('preview-route',{...data,revision,port:Number(data.port)});
+   output.textContent=response.result;
+   return false;
+  },'Preview');
+ $('#modal-form').dataset.busyLabel='Checking rules…';
 }

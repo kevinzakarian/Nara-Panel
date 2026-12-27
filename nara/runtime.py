@@ -12,6 +12,7 @@ import threading
 import time
 import tempfile
 from pathlib import Path
+from . import probes
 from . import stats, presence
 from .config import build_config, client_config, eligible, initial_state, require, validate
 
@@ -92,6 +93,10 @@ class Runtime:
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             self.presence_port = listener.getsockname()[1]
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                self.probe_port = probe.getsockname()[1]
+        self.probe_secret = secrets.token_urlsafe(32)
         self.presence_secret = secrets.token_urlsafe(32)
         self.presence_counts = {}
         self.presence_checked = None
@@ -166,7 +171,7 @@ class Runtime:
         services.append({'type': 'api', 'tag': '__nara_presence', 'listen': '127.0.0.1',
                          'listen_port': self.presence_port, 'secret': self.presence_secret, 'dashboard': False,
                          'access_control_allow_origin': ['http://localhost'], 'access_control_allow_private_network': False})
-        return config
+        return probes.configure(config, self.probe_port, self.probe_secret)
 
     def traffic_totals(self, refresh=False):
         """One serialized sample keeps bot, portal and quota accounting consistent."""
@@ -307,7 +312,7 @@ class Runtime:
                     finally:
                         shutil.rmtree(generation, ignore_errors=True)
                     self.error = ""
-                    return {"running": True, "inbounds": len(config["inbounds"]), "restarted": False}
+                    return {"running": True, "inbounds": sum(row.get("tag") != probes.INBOUND for row in config["inbounds"]), "restarted": False}
             self.stop()
             try:
                 # Final counters can cross a quota boundary while validation runs.
@@ -339,7 +344,7 @@ class Runtime:
                 if child != generation and child.is_dir():
                     shutil.rmtree(child, ignore_errors=True)
             self.store.audit("Configuration applied and core started")
-            return {"running": True, "inbounds": len(config["inbounds"]), "restarted": True}
+            return {"running": True, "inbounds": sum(row.get("tag") != probes.INBOUND for row in config["inbounds"]), "restarted": True}
 
     def reset_workspace(self, admin):
         with self.lock:

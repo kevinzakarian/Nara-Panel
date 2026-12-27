@@ -4,9 +4,13 @@ An independent English web panel for running **Sing-box on your own Linux server
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
-## NARA 1.14.11.1 · Sing-box 1.14.11
+## NARA 1.14.11.2 · Sing-box 1.14.11
 
 This revision targets [Sing-box v1.14.11](https://github.com/SagerNet/sing-box/releases/tag/v1.14.11).
+- **Core features → Endpoints** imports WireGuard `.conf` and OpenVPN TLS client `.ovpn` profiles locally (128 KiB maximum). Review inline material, skipped settings and credentials before saving. External files and hooks are never loaded.
+- **Destinations → Test all** or the clock on a destination or endpoint opens an explicit HTTPS test through the active core. The fixed provider ipinfo.io sees the exit address. Response time includes TLS and HTTP headers. A provider rate limit or outage can prevent lookup. The panel adds a password-protected loopback listener restricted to that host and port, with a separate route per tag. No scheduled probes run.
+- **Routing → Preview route** estimates basic matches for an inbound, destination, port and network without sending traffic. Advanced matches require live evaluation. Reorder traffic rules, DNS rules and shared sets by dragging or using arrows. Remote lists infer the format from the URL path until manually overridden. Clone opens an editable copy. Cloned endpoints can reuse secret keys, so review identities, ports and addresses.
+
 The route editor accepts duration strings such as `300ms` and preserves the nanosecond value of older numeric delays.
 Disable any CCM or OCM service on the old panel before upgrading. The new core removed both services. NARA retains disabled records and rejects enabled ones.
 
@@ -17,13 +21,13 @@ See [verification results](VERIFICATION.md) for details of the Linux builds, upg
 
 ### Install from the bundled Linux archive
 
-Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.1](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.1). The one-line launcher follows the public branch and may install a later version.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.2](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.2). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
 ```sh
-sha256sum -c nara-panel_1.14.11.1_linux.tar.gz.sha256
-tar -xzf nara-panel_1.14.11.1_linux.tar.gz
+sha256sum -c nara-panel_1.14.11.2_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.2_linux.tar.gz
 cd nara-panel
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata
@@ -221,6 +225,8 @@ In **Inbounds**, use **New inbound** for the existing panel-managed protocols. A
 Use **Add option** within any object to add a field, including nested TLS/QUIC settings, arrays and maps. Version/action selectors switch the appropriate schema. The JSON view can load and review an entire record. Private keys are hidden in general state responses and retained when omitted during editing. Save checks references, rejects outbound cycles, validates with the core and applies automatically.
 
 **DNS** contains all resolver types, DNS rules, shared rule sets and global DNS settings. **Routing** contains Traffic rules, Destinations and Shared rule sets, with default destination/resolver controls visible above them. **Core features** contains endpoints, services, certificate providers, HTTP clients, namespaces and the remaining root settings. See the [coverage and requirements table](FEATURE_REVIEW.md) for details.
+
+To load a WireGuard profile, go to **Core features → Endpoints → Import WireGuard .conf**. Choose the file and select **Review fields**. Review and edit the new endpoint before clicking **Save**. The file is read locally in the browser. DNS and system settings such as routing tables and shell hooks are listed if skipped. Configure DNS separately in the panel.
 
 ### Routing workflow
 

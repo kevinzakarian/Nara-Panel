@@ -107,19 +107,19 @@ def validate_record(collection, row):
                 raise ValueError("Configure authentication or explicitly allow unauthenticated access for this standalone listener")
 
 
-SECRET_FIELDS = {"key", "private_key", "private_keys", "secret_key", "preshared_key", "pre_shared_key"}
+SECRET_FIELDS = {"key", "client_key", "static_key", "private_key", "private_keys", "secret_key", "preshared_key", "pre_shared_key"}
 
 
 def _secret(key, value, parent):
     if key == "key":
         text = value if isinstance(value, str) else " ".join(v for v in value if isinstance(v, str)) if isinstance(value, list) else ""
-        return parent == "tls" or "PRIVATE KEY-----" in text
+        return parent in ("tls", "control_wrap") or "PRIVATE KEY-----" in text
     return key in SECRET_FIELDS
 
 
 def redact(value, parent=""):
     if isinstance(value, dict):
-        return {k: redact(v, k) for k, v in value.items() if not _secret(k, v, parent)}
+        return {k: redact(v, k) for k, v in value.items() if not _secret(k, v, parent) and not (k == "password" and value.get("type") == "openvpn-client")}
     if isinstance(value, list):
         return [redact(v, parent) for v in value]
     return value
@@ -130,7 +130,7 @@ def preserve_secrets(value, previous, parent=""):
     value = copy.deepcopy(value)
     if isinstance(value, dict) and isinstance(previous, dict):
         for key, old in previous.items():
-            if _secret(key, old, parent) and key not in value:
+            if (_secret(key, old, parent) or (key == "password" and previous.get("type") == value.get("type") == "openvpn-client")) and key not in value:
                 value[key] = copy.deepcopy(old)
             elif key in value:
                 value[key] = preserve_secrets(value[key], old, key)

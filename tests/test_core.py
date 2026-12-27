@@ -820,10 +820,10 @@ class CoreTests(unittest.TestCase):
         while time.monotonic() < deadline:
             with self.runtime.lock:
                 current = json.loads((self.runtime.generation / "config.json").read_text())
-            if current["inbounds"] == []:
+            if len(current["inbounds"]) == 1:
                 break
             time.sleep(.2)
-        self.assertEqual(current["inbounds"], [])
+        self.assertEqual([(r["tag"],r["listen"]) for r in current["inbounds"]], [("__nara_probe","127.0.0.1")])
         with self.assertRaises(OSError):
             socket.create_connection(("127.0.0.1", state["inbounds"][0]["port"]), timeout=1)
         self.runtime.shutdown.set()
@@ -842,10 +842,12 @@ class CoreTests(unittest.TestCase):
             while time.monotonic() < deadline:
                 with self.runtime.lock:
                     current = json.loads((self.runtime.generation / "config.json").read_text())
-                if not current["inbounds"]:
+                if len(current["inbounds"]) == 1:
                     break
                 time.sleep(.2)
-            self.assertEqual(current["inbounds"], [])
+            self.assertEqual([(r["tag"],r["listen"]) for r in current["inbounds"]], [("__nara_probe","127.0.0.1")])
+            with self.assertRaises(OSError):
+                socket.create_connection(("127.0.0.1", state["inbounds"][0]["port"]), timeout=1)
         finally:
             self.runtime.shutdown.set()
             thread.join(timeout=5)

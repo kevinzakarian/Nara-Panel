@@ -1,4 +1,10 @@
-# NARA Panel 1.14.11.1 verification
+# NARA Panel 1.14.11.2 verification
+
+The release gate is the [Linux build and test workflow](https://github.com/kevinzakarian/Nara-Panel/actions/workflows/core-release.yml) on Ubuntu amd64 and arm64 plus [prebuilt installation and migration checks](https://github.com/kevinzakarian/Nara-Panel/actions/workflows/verify-prebuilt.yml) for the same revision. The compatible core remains 1.14.11.
+
+Tests cover profile review and cancellation, real Sing-box configuration checks, atomic rule ordering, secret preservation on clone, URL inference, destination test limits, error handling, static routing estimates and private listener isolation. A separate manual smoke test used the pinned core with a direct destination and an unreachable SOCKS destination. The first returned HTTPS timing, exit IP, country and ASN. The second failed without falling back to direct. Automated tests do not depend on the public IP service.
+
+## Previous release 1.14.11.1
 
 The following results apply separately to each local ARM64 environment tested on 23 December 2026 (UTC).
 
