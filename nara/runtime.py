@@ -166,12 +166,35 @@ class Runtime:
 
     def with_presence(self, config):
         services = config.setdefault('services', [])
-        require(not any(row.get('tag') == '__nara_presence' or row.get('listen_port') == self.presence_port for row in services), 'A service conflicts with the private connection monitor')
-        require(not any(row.get('listen_port') == self.presence_port for row in config['inbounds']), 'An inbound conflicts with the private connection monitor')
+        require(not any(row.get('tag') == '__nara_presence' for row in services),
+                'A service conflicts with the private connection monitor')
+        reserved = {self.stats_port}
+        for key in ('services', 'inbounds', 'endpoints'):
+            reserved.update(row['listen_port'] for row in config.get(key, []) if isinstance(row.get('listen_port'), int))
+
+        def private_port(preferred):
+            # During validation the old core may still own the preferred port.
+            # Only a successful launch may change the live monitor addresses.
+            if preferred not in reserved and self.running:
+                return preferred
+            for attempt in range(32):
+                with socket.socket() as listener:
+                    try:
+                        listener.bind(('127.0.0.1', preferred if not attempt and preferred not in reserved else 0))
+                    except OSError:
+                        continue
+                    candidate = listener.getsockname()[1]
+                    if candidate not in reserved:
+                        return candidate
+            raise ValueError("Cannot allocate a private core listener")
+
+        monitor = private_port(self.presence_port)
+        reserved.add(monitor)
+        probe = private_port(self.probe_port)
         services.append({'type': 'api', 'tag': '__nara_presence', 'listen': '127.0.0.1',
-                         'listen_port': self.presence_port, 'secret': self.presence_secret, 'dashboard': False,
+                         'listen_port': monitor, 'secret': self.presence_secret, 'dashboard': False,
                          'access_control_allow_origin': ['http://localhost'], 'access_control_allow_private_network': False})
-        return probes.configure(config, self.probe_port, self.probe_secret)
+        return probes.configure(config, probe, self.probe_secret)
 
     def traffic_totals(self, refresh=False):
         """One serialized sample keeps bot, portal and quota accounting consistent."""
@@ -238,6 +261,9 @@ class Runtime:
                 raise ValueError("The statistics port is already in use")
         except (ConnectionRefusedError, TimeoutError):
             pass
+        candidate = json.loads((generation / "config.json").read_text())
+        monitor = next(r["listen_port"] for r in candidate["services"] if r.get("tag") == "__nara_presence")
+        probe = next(r["listen_port"] for r in candidate["inbounds"] if r.get("tag") == probes.INBOUND)
         log_path = self.store.directory / "core.log"
         if log_path.exists() and log_path.stat().st_size > 2_000_000:
             log_path.unlink()
@@ -258,6 +284,7 @@ class Runtime:
                     self.collect()
                 time.sleep(.15)
                 require(self.running, "Core exited during startup")
+                self.presence_port, self.probe_port = monitor, probe
                 self.started = time.time()
                 return
             except Exception:

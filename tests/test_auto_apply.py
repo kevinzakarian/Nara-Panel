@@ -41,6 +41,24 @@ class AutoApplyTests(unittest.TestCase):
         self.assertIs(process, self.runtime.process)
         self.assertEqual(self.store.get('state')['revision'],state['revision'])
 
+    def test_private_ports_yield_to_configured_listeners(self):
+        state = self.seed()
+        old_monitor, old_probe = self.runtime.presence_port, self.runtime.probe_port
+        state['inbounds'][0]['port'] = old_probe
+        from tests.test_native import row
+        state['inbounds'].append(row({'type':'mixed','tag':'second','listen':'127.0.0.1','listen_port':old_monitor},'second'))
+        import shutil
+        directory, candidate = self.runtime.prepare(state)
+        shutil.rmtree(directory)
+        self.assertEqual((self.runtime.presence_port, self.runtime.probe_port), (old_monitor, old_probe))
+        self.assertNotIn(candidate['inbounds'][-1]['listen_port'], (old_monitor, old_probe))
+        result = self.runtime.apply(state, save=True)
+        self.assertEqual(result['inbounds'], 2)
+        self.assertEqual(len({old_monitor, old_probe, self.runtime.presence_port, self.runtime.probe_port}), 4)
+        for port in (old_monitor, old_probe, self.runtime.presence_port, self.runtime.probe_port):
+            with socket.create_connection(('127.0.0.1', port), timeout=1):
+                pass
+
     def seed(self):
         state = example_state("vless", self_signed({"server_name": "127.0.0.1", "days": 1}))
         self.runtime.apply(state, save=True)

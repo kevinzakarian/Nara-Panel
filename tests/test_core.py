@@ -123,7 +123,7 @@ class CoreTests(unittest.TestCase):
             stats_listener.bind(("127.0.0.1", 0))
             self.runtime = Runtime(self.store, CORE, stats_listener.getsockname()[1])
         self.fixture_ports = {
-            self.runtime.stats_port, self.runtime.presence_port,
+            self.runtime.stats_port, self.runtime.presence_port, self.runtime.probe_port,
             self.target.server_port, self.remote_dns.server_port, self.bootstrap_dns.server_address[1],
         }
 
