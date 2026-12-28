@@ -114,3 +114,14 @@ test('Test all limits concurrency and reports individual results',async()=>{
   await f.w.TestApp.submit();assert.deepEqual(calls,['direct','a','b','wg']);assert.equal(max,3);assert.match(f.form().textContent,/20 ms · 192.0.2.1 · GB · AS123/);
  }finally{f.close()}
 });
+
+test('automatic sniff is shown before its domain rule without adding editable rows',()=>{
+ const f=app({auto_sniff:['b'],route_rules:['a','b'].map(id=>({id,label:id,config:{domain:[id+'.test'],action:'reject'}}))});
+ try {
+  f.w.TestApp.render();
+  const rows=f.w.document.querySelectorAll('.route-rule-list li');
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].querySelector('.route-auto-sniff'),null);
+  assert.match(rows[1].querySelector('.route-rule-content').firstElementChild.textContent,/Automatic Sniff/);
+ } finally { f.close(); }
+});

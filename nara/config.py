@@ -300,6 +300,92 @@ def transport(inbound):
     return obj
 
 
+_DOMAIN_FIELDS = ("domain", "domain_suffix", "domain_keyword", "domain_regex")
+_SNIFFERS = ("http", "tls", "quic")
+_SNIFF_SCOPE = ("inbound", "network", "auth_user", "source_port", "source_port_range", "port", "port_range")
+
+
+def _values(value):
+    return value if isinstance(value, list) else [value]
+
+
+def _matches_domain(rule, domain_sets=()):
+    return isinstance(rule, dict) and (
+        any(rule.get(key) for key in _DOMAIN_FIELDS)
+        or any(tag in domain_sets for tag in _values(rule.get("rule_set", [])))
+        or any(_matches_domain(child, domain_sets) for child in _values(rule.get("rules", []))))
+
+
+def _sniff_scope(rule, domain_sets):
+    # Only use conditions available before sniffing. Inverting a subset of a
+    # rule would incorrectly exclude connections that need domain detection.
+    scope = {} if rule.get("invert") else {k: rule[k] for k in _SNIFF_SCOPE if rule.get(k)}
+    if rule.get("type") == "logical" and not rule.get("invert"):
+        conjunction = rule.get("mode") == "and"
+        children = [_sniff_scope(child, domain_sets) for child in _values(rule.get("rules", []))
+                    if isinstance(child, dict) and (conjunction or _matches_domain(child, domain_sets))]
+        if conjunction:
+            for child in children:
+                scope.update(child)
+        elif children:
+            # An OR branch may have a different inbound or destination port.
+            # A restriction is safe only when all branches require it.
+            for child in children:
+                if "port" not in child and "port_range" not in child:
+                    child["port"] = [80, 443]
+            for key in _SNIFF_SCOPE:
+                if key in ("port", "port_range") or all(key in child for child in children):
+                    values = [v for child in children for v in _values(child.get(key, []))]
+                    if values:
+                        scope[key] = values
+    return scope
+
+
+def _covers_sniff(previous, scope, inbounds):
+    if previous.get("type", "default") != "default" or previous.get("invert"):
+        return False
+    if previous.get("sniffer") and not all(s in _values(previous["sniffer"]) for s in _SNIFFERS):
+        return False
+    # Ports and ranges in the same condition are alternatives.
+    for port, span in (("port", "port_range"), ("source_port", "source_port_range")):
+        if previous.get(port) and scope.get(span) and not previous.get(span):
+            return False
+        if previous.get(span) and scope.get(port) and not previous.get(port):
+            return False
+    for key, value in previous.items():
+        if key in ("type", "action", "invert", "sniffer", "timeout") or not value:
+            continue
+        wanted = scope.get(key, inbounds if key == "inbound" else None)
+        if key not in _SNIFF_SCOPE or not wanted or not all(v in _values(value) for v in _values(wanted)):
+            return False
+    return True
+
+
+def auto_sniff_rules(state, check_all=False):
+    """Map saved rule IDs to transient actions inserted immediately before them."""
+    inbounds = [r["tag"] for r in state["inbounds"] if check_all or r.get("enabled", True)]
+    domain_sets = [r["tag"] for r in state["rule_sets"] if (check_all or r.get("enabled", True))
+                   and _matches_domain(r.get("config", r))]
+    previous = []
+    generated = {}
+    for row in state.get("route_rules", []):
+        rule = row["config"]
+        if not row.get("enabled", True) or rule.get("action") == "direct":
+            continue
+        if rule.get("action") == "sniff":
+            previous.append(rule)
+        elif _matches_domain(rule, domain_sets):
+            scope = _sniff_scope(rule, domain_sets)
+            # Avoid delaying unrelated server-first protocols on other ports.
+            if "port" not in scope and "port_range" not in scope:
+                scope["port"] = [80, 443]
+            if not any(_covers_sniff(prior, scope, inbounds) for prior in previous):
+                sniff = {**scope, "action": "sniff", "sniffer": list(_SNIFFERS), "timeout": "500ms"}
+                generated[row["id"]] = sniff
+                previous.append(sniff)
+    return generated
+
+
 def build_config(state, totals, cert_dir, stats_port=10085, check_all=False):
     validate(state)
     tls = {t["id"]: t for t in state["tls"]}
@@ -402,8 +488,12 @@ def build_config(state, totals, cert_dir, stats_port=10085, check_all=False):
         config[key] = {**config.get(key, {}), **value}
     # 1.14.3 parsed the direct rule action but never selected it for a
     # connection. Keep those records editable, without changing traffic.
-    config["route"]["rules"] += [native.record(r) for r in state.get("route_rules", [])
-                                  if (check_all or r.get("enabled", True)) and r["config"].get("action") != "direct"]
+    automatic = auto_sniff_rules(state, check_all)
+    for row in state.get("route_rules", []):
+        if (check_all or row.get("enabled", True)) and row["config"].get("action") != "direct":
+            if row["id"] in automatic:
+                config["route"]["rules"].append(automatic[row["id"]])
+            config["route"]["rules"].append(native.record(row))
     custom_outbounds = [native.record(r) for r in state.get("outbounds", []) if check_all or r.get("enabled", True)]
     if any(o.get("tag") == "direct" for o in custom_outbounds):
         config["outbounds"] = custom_outbounds

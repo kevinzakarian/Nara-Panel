@@ -4,6 +4,12 @@ An independent web panel with English and Persian controls for running **Sing-bo
 
 ![NARA Panel desktop overview](screenshots/overview-0.11.0.png)
 
+## NARA 1.14.11.7 · Automatic domain detection
+
+When a client connects by IP, NARA can recover the hostname from HTTP Host, TLS SNI or QUIC. In Routing, create a domain, suffix, keyword or regex rule and select its destination. NARA inserts Sniff before the first matching rule in each scope and marks that rule in the panel. Existing manual Sniff rules remain in place. Logical conditions and inline domain sets are supported. NARA does not inspect external rule set files.
+
+The default ports are 80 and 443 with a 500 ms timeout. Set explicit ports or ranges in the rule for other services. An encrypted or missing hostname can still prevent a match. Existing domain rules gain this behavior when the panel regenerates the core configuration.
+
 ## NARA 1.14.11.6 · Network tools, WireGuard and multiple servers
 
 These pages are available to the panel owner. See the [Persian setup guide](INSTALL.fa.md) for enrollment and transfer instructions.
@@ -71,13 +77,13 @@ See [verification results](VERIFICATION.md) for details of the Linux builds, upg
 
 ### Install from the bundled Linux archive
 
-Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.6](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.6). The one-line launcher follows the public branch and may install a later version.
+Download the Linux archive and its matching checksum from [NARA Panel v1.14.11.7](https://github.com/kevinzakarian/Nara-Panel/releases/tag/v1.14.11.7). The one-line launcher follows the public branch and may install a later version.
 On Debian 12+ or Ubuntu 22.04+ with systemd, run the following from the directory containing the archive and its checksum.
 The included cores need no separate download. System packages and Python dependencies still require network access.
 
 ```sh
-sha256sum -c nara-panel_1.14.11.6_linux.tar.gz.sha256
-tar -xzf nara-panel_1.14.11.6_linux.tar.gz
+sha256sum -c nara-panel_1.14.11.7_linux.tar.gz.sha256
+tar -xzf nara-panel_1.14.11.7_linux.tar.gz
 cd nara-panel
 sudo apt-get update
 sudo apt-get install -y python3 python3-venv openssl ca-certificates curl iproute2 tzdata

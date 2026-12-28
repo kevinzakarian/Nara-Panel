@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from nara import native
-from nara.config import build_config, client_config, initial_state, normalize_dns_record, validate
+from nara.config import auto_sniff_rules, build_config, client_config, initial_state, normalize_dns_record, validate
 from nara.store import Store
 from tests.helpers import example_state
 
@@ -15,6 +15,69 @@ def row(config, ident='native'):
 
 
 class NativeTests(unittest.TestCase):
+    def test_automatic_domain_sniff_follows_active_rules_without_mutating_state(self):
+        state = initial_state()
+        state['settings']['block_private'] = False
+        first = row({'port':[53], 'action':'hijack-dns'}, 'first')
+        rules = [row({key:['example'], 'action':'reject'}, key)
+                 for key in ('domain', 'domain_suffix', 'domain_keyword', 'domain_regex')]
+        for rule in rules:
+            state['route_rules'] = [first, rule]
+            before = copy.deepcopy(state)
+            actual = build_config(state, {}, Path('.'))['route']['rules']
+            self.assertEqual(actual, [first['config'], {'action':'sniff', 'port':[80,443],
+                              'sniffer':['http','tls','quic'], 'timeout':'500ms'}, rule['config']])
+            self.assertEqual(state, before)
+        state['route_rules'] = rules
+        self.assertEqual(list(auto_sniff_rules(state)), ['domain'])
+        rules[0]['enabled'] = False
+        self.assertEqual(list(auto_sniff_rules(state)), ['domain_suffix'])
+        state['route_rules'] = [first, rules[0]]
+        self.assertEqual(build_config(state, {}, Path('.'))['route']['rules'], [first['config']])
+
+    def test_manual_sniff_coverage_and_order(self):
+        state = example_state()
+        tag = state['inbounds'][0]['tag']
+        manual = row({'action':'sniff', 'inbound':[tag], 'port':[80,443],
+                      'sniffer':['http','tls','quic'], 'timeout':'500ms'}, 'manual')
+        rule = row({'domain_keyword':['ipinfo'], 'action':'route', 'outbound':'direct'}, 'ip')
+        state['route_rules'] = [manual, rule]
+        self.assertFalse(auto_sniff_rules(state))
+        state['route_rules'].reverse()
+        self.assertIn('ip', auto_sniff_rules(state))
+        state['route_rules'].reverse()
+        manual['enabled'] = False
+        self.assertIn('ip', auto_sniff_rules(state))
+        manual['enabled'] = True
+        rule['config'].update(inbound=[tag], network='tcp', port=[8443])
+        self.assertEqual(auto_sniff_rules(state)['ip'], dict(action='sniff', inbound=[tag], network='tcp',
+                         port=[8443], sniffer=['http','tls','quic'], timeout='500ms'))
+        manual['config'] = {'action':'sniff'}
+        self.assertFalse(auto_sniff_rules(state))
+
+    def test_logical_domain_sniff_respects_scope_and_combined_ports(self):
+        state = example_state()
+        tag = state['inbounds'][0]['tag']
+        group = {'type':'logical', 'mode':'and', 'action':'reject', 'rules':[
+            {'inbound':[tag]}, {'type':'logical', 'mode':'or', 'rules':[
+                {'domain':['web.test']}, {'domain':['alt.test'], 'port_range':['8000:9000']}]}]}
+        state['route_rules'] = [row({'action':'sniff', 'port':[80,443]}, 'web'), row(group)]
+        sniff = auto_sniff_rules(state)['native']
+        self.assertEqual(sniff['inbound'], [tag])
+        self.assertEqual(sniff['port'], [80,443])
+        self.assertEqual(sniff['port_range'], ['8000:9000'])
+        self.assertNotIn('rules', sniff)
+
+    def test_domain_sniff_handles_logical_rules_and_inline_sets_only(self):
+        state = initial_state()
+        state['rule_sets'] = [row({'tag':'sites', 'type':'inline', 'rules':[{'domain':['example.test']}]})]
+        logical = {'type':'logical', 'mode':'or', 'rules':[{'domain_regex':['test$']}, {'port':[53]}]}
+        for condition in (logical, {'rule_set':'sites'}):
+            state['route_rules'] = [row({**condition, 'action':'reject'})]
+            self.assertEqual(build_config(state, {}, Path('.'))['route']['rules'][-2]['action'], 'sniff')
+        state['rule_sets'][0]['config']['rules'] = [{'ip_cidr':['192.0.2.0/24']}]
+        self.assertFalse(auto_sniff_rules(state))
+
     def test_removed_services_must_be_disabled_and_are_preserved_for_review(self):
         for kind in ('ccm', 'ocm'):
             state = initial_state()
@@ -162,7 +225,8 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(config['dns']['rules'],[rule])
         self.assertEqual(config['dns']['servers'][1]['type'],'hosts')
         self.assertEqual(config['route']['rules'][0],{'ip_is_private':True,'action':'reject'})
-        self.assertEqual(config['route']['rules'][1]['outbound'],'other')
+        self.assertEqual(config['route']['rules'][1]['action'],'sniff')
+        self.assertEqual(config['route']['rules'][2]['outbound'],'other')
         self.assertTrue(config['dns']['optimistic']['enabled'])
         self.assertEqual(config['outbounds'][1]['connect_timeout'],'3s')
 

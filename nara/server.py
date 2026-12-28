@@ -18,7 +18,7 @@ from .http import BoundedHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from . import __version__, options
-from .config import COLLECTIONS, build_config, client_config, eligible, host, normalize_dns_record, require, validate
+from .config import COLLECTIONS, auto_sniff_rules, build_config, client_config, eligible, host, normalize_dns_record, require, validate
 from . import native, warp, security, clients, notifications, accounts, api_keys, rest, traffic, portable, client_links, migration, destination_import, client_portal, client_delivery
 from . import core_update, probes, plans, subscriptions, operations, history, team, fleet, diagnostics
 from .updates import UpdateChecker
@@ -85,6 +85,14 @@ def self_signed(data):
         require(result.returncode == 0, "Certificate generation failed; OpenSSL 1.1.1 or later is required")
         return {"id": uuid.uuid4().hex, "name": data.get("name") or server_name, "server_name": server_name,
                 "kind": "self_signed", "certificate": cert.read_text(), "private_key": key.read_text()}
+
+
+def _routing_view(state):
+    visible = native.redact(state)
+    automatic = auto_sniff_rules(state)
+    if automatic:
+        visible["auto_sniff"] = list(automatic)
+    return visible
 
 
 def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role="panel", access=None):
@@ -346,7 +354,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                     state = copy.deepcopy(store.get("state"))
                     for profile in state["tls"]:
                         profile.pop("private_key", None)
-                    return self.send(200, native.redact(state))
+                    return self.send(200, _routing_view(state))
                 if path == '/api/migration':
                     return self.send(200, migrations.status())
                 if path == '/api/traffic':
@@ -778,7 +786,7 @@ def make_handler(store, runtime, web_dir, secure_cookie=False, web_path="", role
                     if client["id"] not in existing:
                         for key in ("uuid","password","token"):
                             client.pop(key,None)
-                return 200, {"state":native.redact(state), "summary":summary[:100]}
+                return 200, {"state":_routing_view(state), "summary":summary[:100]}
             require(state != before, "No changes to apply")
             state["revision"] += 1
             result = runtime.apply(state, save=True)

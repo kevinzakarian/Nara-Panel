@@ -222,6 +222,50 @@ class CoreTests(unittest.TestCase):
         time.sleep(.2)
         self.runtime.collect()
 
+    def test_auto_sniff_matches_http_host_and_tls_sni_over_socks_ipv4(self):
+        from nara.config import initial_state
+        state = initial_state()
+        state["settings"]["block_private"] = False
+        port = self.allocate_port()
+        inbound = dict(type="socks", tag="local", listen="127.0.0.1", listen_port=port)
+        state["inbounds"] = [dict(id="proxy", mode="native", type="socks", tag="local",
+                                  config=inbound, allow_unauthenticated=True)]
+        rule = dict(domain_keyword=["ipinfo"], port=[self.target.server_port, self.remote_dns.server_port], action="reject")
+        state["route_rules"] = [dict(id="block", mode="native", config=rule)]
+        config = build_config(state, {}, Path(self.temp.name))
+        config.pop("experimental")  # Upstream builds may omit the statistics API.
+        self.start_client(config)
+
+        def connect(destination):
+            sock = socket.create_connection(("127.0.0.1", port), 3)
+            self.addCleanup(sock.close)
+            sock.sendall(b"\x05\x01\x00")
+            self.assertEqual(sock.recv(2, socket.MSG_WAITALL), b"\x05\x00")
+            sock.sendall(b"\x05\x01\x00\x01\x7f\x00\x00\x01" + struct.pack("!H", destination))
+            self.assertEqual(sock.recv(10, socket.MSG_WAITALL)[:2], b"\x05\x00")
+            return sock
+
+        def fetch(host):
+            with connect(self.target.server_port) as sock:
+                try:
+                    sock.sendall(b"GET / HTTP/1.1\r\nHost: " + host + b"\r\nConnection: close\r\n\r\n")
+                    with sock.makefile("rb") as response:
+                        return response.read()
+                except ConnectionResetError:
+                    return b""
+
+        self.assertIn(b"200 OK", fetch(b"example.test"))
+        self.assertEqual(fetch(b"ipinfo.test"), b"")
+        tls = ssl.create_default_context(cadata=self.profile["certificate"])
+        tls.check_hostname = False  # Both test names use the same local fixture certificate.
+        with connect(self.remote_dns.server_port) as sock:
+            with tls.wrap_socket(sock, server_hostname="example.test") as stream:
+                self.assertTrue(stream.version())
+        with connect(self.remote_dns.server_port) as sock:
+            with self.assertRaises((ssl.SSLEOFError, ConnectionResetError)):
+                with tls.wrap_socket(sock, server_hostname="ipinfo.test"):
+                    self.fail("Domain rule missed TLS SNI")
+
     def test_complete_vpn_profiles_pass_core_check(self):
         for protocol in ("vless", "vmess", "trojan", "hysteria2", "tuic", "anytls"):
             with self.subTest(protocol=protocol):

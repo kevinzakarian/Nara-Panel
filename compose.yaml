@@ -1,7 +1,7 @@
 services:
   nara:
     build: .
-    image: nara-panel:1.14.11.6
+    image: nara-panel:1.14.11.7
     init: true
     restart: unless-stopped
     environment:

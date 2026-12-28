@@ -1,4 +1,8 @@
-# NARA Panel 1.14.11.6 verification
+# NARA Panel 1.14.11.7 verification
+
+The domain routing regression sends an IPv4 address over SOCKS to a loopback server. A keyword reject rule must block matching HTTP Host and TLS SNI values while an unrelated hostname reaches the same address. Additional checks cover manual Sniff precedence, disabled rules, ordering, inline sets, logical groups, custom ports and the indicator in the routing list. The loopback test does not contact an external WireGuard endpoint.
+
+## Previous release 1.14.11.6
 
 The Linux suite covers network test limits, tagged HTTPS and DNS requests, WireGuard import and export, tunnel accounting, multi-server transfer over isolated TLS connections, profile validation with Sing-box, link revocation, load selection, monitoring transitions and staged update behavior. Rolling update tests simulate node responses. Browser tests use jsdom. No production servers are updated by these checks.
 

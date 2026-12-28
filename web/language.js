@@ -291,6 +291,8 @@ DNS rules|قوانین DNS
 Add DNS rule|افزودن قانون DNS
 DNS defaults|پیش‌فرض‌های DNS
 Traffic rules|قوانین ترافیک
+Domain rules use automatic Sniff on ports 80 and 443 unless you specify other ports.|قوانین دامنه از Sniff خودکار روی پورت‌های ۸۰ و ۴۴۳ استفاده می‌کنند، مگر اینکه پورت دیگری تعیین کنید.
+Automatic Sniff runs before this rule|تشخیص خودکار دامنه (Sniff) پیش از این قانون اجرا می‌شود
 Shared rule sets|مجموعه‌قوانین مشترک
 Add rule set|افزودن مجموعه‌قوانین
 Add rule|افزودن قانون
